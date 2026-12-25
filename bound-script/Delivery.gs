@@ -1,134 +1,72 @@
-function updateOrderStatus_(payload, requestId) {
-  const orderId = String(payload.order_id || payload.orderId || "").trim();
-  const status = String(payload.status || "").trim();
-  if (!orderId) {
-    return buildError_("Missing order_id.", "MISSING_ORDER_ID", null, requestId);
+// Look up the stored shop under the same lock as the edit. Duplicate IDs are
+// ambiguous, even if the current shop appears to match one of the rows.
+function findOrderForEdit_(sheet, payload) {
+  const orderId = payload.order_id === undefined ? payload.orderId : payload.order_id;
+  if (typeof orderId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(orderId)) return null;
+  const count = sheet.getLastRow() - 1;
+  if (count < 1) return null;
+  const ids = sheet.getRange(2, 1, count, 1).getValues();
+  let row = 0;
+  for (let i = 0; i < ids.length; i++) {
+    if (String(ids[i][0] || "").trim() !== orderId) continue;
+    if (row) return null;
+    row = i + 2;
   }
-  if (!status) {
-    return buildError_("Missing status.", "MISSING_STATUS", null, requestId);
-  }
-
-  const allowed = ["Not Started", "In Progress", "Complete"];
-  if (!allowed.includes(status)) {
-    return buildError_("Invalid status.", "INVALID_STATUS", { allowed }, requestId);
-  }
-
-  const sheet = getSpreadsheet_().getSheetByName(CONFIG.sheets.orders);
-  if (!sheet) {
-    return buildError_(`Missing sheet: ${CONFIG.sheets.orders}`, "MISSING_SHEET", null, requestId);
-  }
-
-  const lastRow = sheet.getLastRow();
-  if (lastRow < 2) {
-    return buildError_("Orders sheet is empty.", "NO_ORDERS", null, requestId);
-  }
-
-  const lastColumn = sheet.getLastColumn();
-  const headers = sheet.getRange(1, 1, 1, lastColumn).getValues()[0].map(normalizeHeader_);
-  const orderIdColumn = headers.indexOf("order_id") + 1;
-  const statusColumn = headers.indexOf("status") + 1;
-
-  if (!orderIdColumn || !statusColumn) {
-    return buildError_("Orders sheet missing required columns.", "MISSING_COLUMNS", {
-      required: ["order_id", "status"],
-    }, requestId);
-  }
-
-  const orderIds = sheet.getRange(2, orderIdColumn, lastRow - 1, 1).getValues();
-  let targetRow = -1;
-  for (var i = 0; i < orderIds.length; i += 1) {
-    if (String(orderIds[i][0] || "").trim() === orderId) {
-      targetRow = i + 2;
-      break;
-    }
-  }
-
-  if (targetRow < 0) {
-    return buildError_("Order not found.", "ORDER_NOT_FOUND", { order_id: orderId }, requestId);
-  }
-
-  sheet.getRange(targetRow, statusColumn).setValue(status);
-  return buildSuccess_({ order_id: orderId, status }, requestId);
+  if (!row || !boundShopMatches_(sheet.getRange(row, 3).getValue())) return null;
+  return {row, orderId};
 }
 
-function updateOrderItemStatus_(payload, requestId) {
-  const orderId = String(payload.order_id || payload.orderId || "").trim();
-  const productIndex = Number(payload.product_index || payload.productIndex || 0);
-  const productName = String(payload.product_name || payload.productName || "").trim();
-  const status = String(payload.status || "").trim();
-  if (!orderId) {
-    return buildError_("Missing order_id.", "MISSING_ORDER_ID", null, requestId);
+function updateOrderStatus_(sheet, payload, requestId) {
+  const status = payload.status;
+  if (!["Not Started", "In Progress", "Complete"].includes(status)) {
+    return buildError_("Invalid order status.", "INVALID_STATUS", null, requestId);
   }
-  if (!status) {
-    return buildError_("Missing status.", "MISSING_STATUS", null, requestId);
+  const match = findOrderForEdit_(sheet, payload);
+  if (!match) return buildError_("Order unavailable.", "ORDER_NOT_FOUND", null, requestId);
+
+  sheet.getRange(match.row, 10).setValue(status);
+  return buildSuccess_({order_id: match.orderId, status}, requestId);
+}
+
+function updateOrderItemStatus_(sheet, payload, requestId) {
+  const status = payload.status;
+  if (!validCellText_(status, 48)) {
+    return buildError_("Invalid item status.", "INVALID_STATUS", null, requestId);
+  }
+  const partial = status.match(/^Partially Collected ([1-9]\d{0,3}) of ([1-9]\d{0,3})$/);
+  if (!partial && !["Unavailable", "Pulled", "Not Pulled"].includes(status)) {
+    return buildError_("Invalid item status.", "INVALID_STATUS", null, requestId);
   }
 
-  const allowed = ["Unavailable", "Pulled", "Not Pulled"];
-  const partialMatch = status.match(/^Partially Collected\s+\d+\s+of\s+\d+$/i);
-  if (!allowed.includes(status) && !partialMatch) {
-    return buildError_("Invalid status.", "INVALID_STATUS", { allowed: ["Unavailable", "Pulled", "Not Pulled", "Partially Collected X of Y"] }, requestId);
+  const index = payload.product_index === undefined ? payload.productIndex : payload.product_index;
+  const name = payload.product_name === undefined ? payload.productName : payload.product_name;
+  const hasIndex = index !== undefined && index !== "";
+  const hasName = name !== undefined && name !== "";
+  if ((!hasIndex && !hasName) || (hasIndex && (!Number.isInteger(index) || index < 1 || index > 100)) ||
+      (hasName && !validCellText_(name, 150))) {
+    return buildError_("Select a valid order line.", "INVALID_ITEM", null, requestId);
   }
+  const match = findOrderForEdit_(sheet, payload);
+  if (!match) return buildError_("Order unavailable.", "ORDER_NOT_FOUND", null, requestId);
 
-  const sheet = getSpreadsheet_().getSheetByName(CONFIG.sheets.orders);
-  if (!sheet) {
-    return buildError_(`Missing sheet: ${CONFIG.sheets.orders}`, "MISSING_SHEET", null, requestId);
+  // The verified schema has 100 consecutive name, quantity, status groups.
+  const cells = sheet.getRange(match.row, 12, 1, 300).getValues()[0];
+  const offsets = [];
+  for (let i = 0; i < cells.length; i += 3) {
+    if (hasIndex && i / 3 + 1 !== index) continue;
+    if (typeof cells[i] !== "string" || !cells[i].trim()) continue;
+    if (hasName && cells[i].trim().toLowerCase() !== name.trim().toLowerCase()) continue;
+    offsets.push(i);
   }
-
-  const lastRow = sheet.getLastRow();
-  if (lastRow < 2) {
-    return buildError_("Orders sheet is empty.", "NO_ORDERS", null, requestId);
+  if (offsets.length !== 1) {
+    return buildError_("Select one matching order line.", "INVALID_ITEM", null, requestId);
   }
-
-  const lastColumn = sheet.getLastColumn();
-  const headers = sheet.getRange(1, 1, 1, lastColumn).getValues()[0].map(normalizeHeader_);
-  const orderIdColumn = headers.indexOf("order_id") + 1;
-  if (!orderIdColumn) {
-    return buildError_("Orders sheet missing required columns.", "MISSING_COLUMNS", {
-      required: ["order_id"],
-    }, requestId);
+  const offset = offsets[0];
+  const qty = cells[offset + 1];
+  if (!Number.isInteger(qty) || qty < 1 || qty > 9999 ||
+      (partial && (Number(partial[2]) !== qty || Number(partial[1]) >= qty))) {
+    return buildError_("Check quantities against the order.", "INVALID_QUANTITY", null, requestId);
   }
-
-  const orderIds = sheet.getRange(2, orderIdColumn, lastRow - 1, 1).getValues();
-  let targetRow = -1;
-  for (var i = 0; i < orderIds.length; i += 1) {
-    if (String(orderIds[i][0] || "").trim() === orderId) {
-      targetRow = i + 2;
-      break;
-    }
-  }
-
-  if (targetRow < 0) {
-    return buildError_("Order not found.", "ORDER_NOT_FOUND", { order_id: orderId }, requestId);
-  }
-
-  let statusColumn = 0;
-  if (Number.isFinite(productIndex) && productIndex > 0) {
-    statusColumn = headers.indexOf(`product_${productIndex}_status`) + 1;
-  }
-
-  if (!statusColumn && productName) {
-    for (var col = 0; col < headers.length; col += 1) {
-      const header = headers[col];
-      const match = header.match(/^product_(\d+)$/);
-      if (!match) continue;
-      const cellValue = String(sheet.getRange(targetRow, col + 1).getValue() || "").trim();
-      if (cellValue && cellValue.toLowerCase() === productName.toLowerCase()) {
-        const idx = Number(match[1]);
-        const candidate = headers.indexOf(`product_${idx}_status`) + 1;
-        if (candidate) {
-          statusColumn = candidate;
-          break;
-        }
-      }
-    }
-  }
-
-  if (!statusColumn) {
-    return buildError_("Orders sheet missing product status column.", "MISSING_COLUMNS", {
-      required: ["product_#_status"],
-    }, requestId);
-  }
-
-  sheet.getRange(targetRow, statusColumn).setValue(status);
-  return buildSuccess_({ order_id: orderId, status }, requestId);
+  sheet.getRange(match.row, 14 + offset).setValue(status);
+  return buildSuccess_({order_id: match.orderId, status}, requestId);
 }

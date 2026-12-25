@@ -1,37 +1,35 @@
-function doOptions() {
-  const output = ContentService.createTextOutput("")
-    .setMimeType(ContentService.MimeType.JSON);
+// Trust only the active Google identity. A deployment owner, URL parameter,
+// role link, or display name cannot stand in for a missing identity.
+function isOwner_() {
+  try {
+    const owner = CONFIG.ownerEmail.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+$/.test(owner) || owner.startsWith("__")) return false;
+    const active = Session.getActiveUser().getEmail();
+    return typeof active === "string" && active.trim().toLowerCase() === owner;
+  } catch (_) {
+    return false;
+  }
+}
 
-  return withCors_(output);
+function denied_(requestId) {
+  return jsonResponse(buildError_("Access denied.", "FORBIDDEN", null, requestId));
+}
+
+// Reject all browser simple-request media types, including the old public
+// client's text/plain body. No custom CORS or JSONP support.
+function validWriteRequest_(e) {
+  const type = e?.postData?.type;
+  return typeof type === "string" &&
+    /^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(type.trim());
 }
 
 function jsonResponse(payload) {
-  const base = Object.assign({}, payload, {
+  const result = Object.assign({}, payload, {
     version: CONFIG.apiVersion,
     timestamp: new Date().toISOString(),
   });
-  const output = ContentService
-    .createTextOutput(JSON.stringify(base))
+  return ContentService.createTextOutput(JSON.stringify(result))
     .setMimeType(ContentService.MimeType.JSON);
-
-  return withCors_(output);
-}
-
-function withCors_(output) {
-  const cors = CONFIG.cors || {};
-  setHeaderSafe_(output, "Access-Control-Allow-Origin", cors.allowOrigin || "*");
-  setHeaderSafe_(output, "Access-Control-Allow-Methods", cors.allowMethods || "GET,POST,OPTIONS");
-  setHeaderSafe_(output, "Access-Control-Allow-Headers", cors.allowHeaders || "Content-Type, Cache-Control, Pragma");
-  setHeaderSafe_(output, "Access-Control-Max-Age", cors.maxAgeSeconds || "3600");
-  setHeaderSafe_(output, "Vary", "Origin");
-  setHeaderSafe_(output, "Cache-Control", "no-store, max-age=0");
-  setHeaderSafe_(output, "Pragma", "no-cache");
-  return output;
-}
-
-function setHeaderSafe_(output, name, value) {
-  if (!output || typeof output.setHeader !== "function") return;
-  output.setHeader(name, value);
 }
 
 function buildError_(message, code, details, requestId) {
@@ -62,40 +60,6 @@ function getAction_(e) {
   return "";
 }
 
-function getCorrelationId_(e, payload) {
-  const paramId = e && e.parameter && e.parameter.cid ? String(e.parameter.cid).trim() : "";
-  if (paramId) return paramId;
-  const bodyId = payload && payload.correlation_id ? String(payload.correlation_id).trim() : "";
-  return bodyId;
-}
-
 function parseJson_(e) {
-  if (!e || !e.postData || !e.postData.contents) {
-    throw new Error("Missing JSON body.");
-  }
-
-  const contentType = String(e.postData.type || "").toLowerCase();
-  if (contentType && !(contentType.includes("application/json") || contentType.includes("text/plain"))) {
-    throw new Error(`Unsupported content type: ${e.postData.type}`);
-  }
-
-  try {
-    return JSON.parse(e.postData.contents);
-  } catch (err) {
-    throw new Error("Invalid JSON body.");
-  }
-}
-
-function validateToken_(payload) {
-  const auth = CONFIG.auth || {};
-  const expected = String(auth.sharedToken || "").trim();
-  if (!expected || !auth.requireToken) {
-    // Token auth intentionally disabled for "anyone with link" mode.
-    return null;
-  }
-  const provided = payload && payload.token ? String(payload.token) : "";
-  if (provided !== expected) {
-    return { message: "Invalid token.", code: "INVALID_TOKEN" };
-  }
-  return null;
+  return JSON.parse(e.postData.contents);
 }

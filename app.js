@@ -1,15 +1,6 @@
 /**
- * Retail Order Portal - app.js (comprehensive, production-lean)
- * ------------------------------------------------------------
- * Features:
- * - Loads Categories + Products from Google Apps Script (GET)
- * - Category-first mobile flow with fast quantity controls per item
- * - Local cache for offline / fast startup (categories, products, quantities, form meta, position)
- * - “Refresh Products” button with confirmation and graceful fallback to cache
- * - Review screen with inline edits
- * - Submit (POST) wired (will fail gracefully until you add doPost in Apps Script)
- * - Optional store lock via URL ?store=Boniface
- * - Basic input validation and error surfaces
+ * Legacy order layout retained for reference. The static client is offline.
+ * All state stays in memory and the old transport is disabled in shared.js.
  *
  * Required HTML element IDs expected (matches index.html):
  * lastUpdated, refreshBtn, store, requestedDate, placedBy, notes,
@@ -26,7 +17,6 @@
 // =========================
 const CONFIG = {
   // Behavior
-  CACHE_TTL_MS: 1000 * 60 * 60 * 12, // 12 hours (soft)
   CONFIRM_REFRESH_IF_DIRTY: true,
   AUTOFOCUS_QTY: true,
   HIDE_EMPTY_CATEGORIES: true,
@@ -46,22 +36,6 @@ const CONFIG = {
 const urlParams = new URLSearchParams(window.location.search);
 const STORE_LOCK = urlParams.get("store") || "";            // optional store prefill/lock
 const VIEW = (urlParams.get("view") || "").toLowerCase();
-const DEBUG = window.DEBUG === true;
-
-// =========================
-// CACHE KEYS
-// =========================
-const CACHE = {
-  CATEGORIES: "orderportal_categories_v2",
-  PRODUCTS: "orderportal_products_v2",
-  UPDATED_AT: "orderportal_updated_at_v2",
-  CACHED_AT: "orderportal_cached_at_v2",
-  QUANTITIES: "orderportal_quantities_v2",
-  META: "orderportal_meta_v2",
-  POSITION: "orderportal_position_v2",
-  ORDERS: "orderportal_orders_v1",
-  ORDERS_UPDATED_AT: "orderportal_orders_updated_at_v1",
-};
 
 // =========================
 // DOM HELPERS
@@ -217,8 +191,6 @@ const state = {
 // =========================
 // UTIL
 // =========================
-function log(...args) { if (DEBUG) console.log("[OrderPortal]", ...args); }
-
 function nowIso() {
   const date = new Date();
   const formatter = new Intl.DateTimeFormat("en-US", {
@@ -252,10 +224,6 @@ function todayDateValue() {
   const month = String(today.getMonth() + 1).padStart(2, "0");
   const day = String(today.getDate()).padStart(2, "0");
   return `${today.getFullYear()}-${month}-${day}`;
-}
-
-function safeJsonParse(s, fallback) {
-  try { return JSON.parse(s); } catch { return fallback; }
 }
 
 function escapeHtml(s) {
@@ -468,7 +436,7 @@ function isWithinRange(date, start, end) {
 // iOS: avoid zoom: ensure input font-size >= 16 in CSS, already done.
 
 // =========================
-// CACHE: LOAD/SAVE
+// IN-MEMORY STATE
 // =========================
 function loadCache() {
   const catalogCache = AppClient.loadCatalog?.();
@@ -479,36 +447,8 @@ function loadCache() {
     state.lastCacheIso = catalogCache.cachedAt || "";
   }
 
-  const cats = safeJsonParse(localStorage.getItem(CACHE.CATEGORIES) || "[]", []);
-  const prods = safeJsonParse(localStorage.getItem(CACHE.PRODUCTS) || "[]", []);
-  const qtys = safeJsonParse(localStorage.getItem(CACHE.QUANTITIES) || "{}", {});
-  const meta = safeJsonParse(localStorage.getItem(CACHE.META) || "{}", {});
-  const pos = safeJsonParse(localStorage.getItem(CACHE.POSITION) || "{}", {});
-  const orders = safeJsonParse(localStorage.getItem(CACHE.ORDERS) || "[]", []);
-  const ordersUpdatedAt = localStorage.getItem(CACHE.ORDERS_UPDATED_AT) || "";
-  const updatedAt = localStorage.getItem(CACHE.UPDATED_AT) || "";
-  const cachedAt = localStorage.getItem(CACHE.CACHED_AT) || "";
-
-  if (Array.isArray(cats) && cats.length) state.categories = cats;
-  if (Array.isArray(prods) && prods.length) state.products = prods;
-  if (qtys && typeof qtys === "object") state.quantities = qtys;
-  if (Array.isArray(orders)) state.orders = orders;
-  state.ordersUpdatedAt = ordersUpdatedAt;
-  state.meta = { ...state.meta, ...(meta || {}) };
-  state.meta = {
-    store: state.meta.store || "",
-    requested_date: state.meta.requested_date || "",
-    placed_by: state.meta.placed_by || "",
-    notes: state.meta.notes || "",
-  };
-
-  if (pos && typeof pos.idx === "number") state.idx = Math.max(0, pos.idx | 0);
-
-  if (!state.lastCatalogIso) state.lastCatalogIso = updatedAt;
-  if (!state.lastCacheIso) state.lastCacheIso = cachedAt;
-
-  const catalogTimestamp = state.lastCatalogIso || updatedAt;
-  const cacheTimestamp = state.lastCacheIso || cachedAt;
+  const catalogTimestamp = state.lastCatalogIso;
+  const cacheTimestamp = state.lastCacheIso;
   if (catalogTimestamp) {
     setText(ui.lastUpdated, `Catalog: ${new Date(catalogTimestamp).toLocaleString()}`);
   } else if (cacheTimestamp) {
@@ -531,14 +471,7 @@ function loadOrders() {
     const mergedOrders = attachItemsToOrders(cachedOrders.orders, cachedOrders.items || []);
     state.orders = normalizeOrderRows(mergedOrders);
     state.ordersUpdatedAt = cachedOrders.updatedAt || "";
-    return;
   }
-  const orders = safeJsonParse(localStorage.getItem(CACHE.ORDERS) || "[]", []);
-  state.orders = Array.isArray(orders) ? orders : [];
-}
-
-function saveOrders() {
-  localStorage.setItem(CACHE.ORDERS, JSON.stringify(state.orders));
 }
 
 function todayOrders() {
@@ -581,38 +514,6 @@ function renderTodayOrders() {
   });
 }
 
-function createLocalOrderRecord(payload, items) {
-  const id = `local-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-  return {
-    id,
-    store: payload.store,
-    placed_by: payload.placed_by,
-    requested_date: payload.requested_date,
-    notes: payload.notes || "",
-    created_at: nowIso(),
-    items: items.map((item) => ({ ...item })),
-    delivery: {
-      status: "pending",
-      items: {},
-    },
-  };
-}
-
-function storeLocalOrder(order) {
-  state.orders.unshift(order);
-  saveOrders();
-  renderTodayOrders();
-}
-
-function saveCache() {
-  localStorage.setItem(CACHE.CATEGORIES, JSON.stringify(state.categories));
-  localStorage.setItem(CACHE.PRODUCTS, JSON.stringify(state.products));
-  localStorage.setItem(CACHE.QUANTITIES, JSON.stringify(state.quantities));
-  localStorage.setItem(CACHE.META, JSON.stringify(state.meta));
-  localStorage.setItem(CACHE.POSITION, JSON.stringify({ idx: state.idx }));
-  localStorage.setItem(CACHE.CACHED_AT, nowIso());
-}
-
 // =========================
 // META INPUTS
 // =========================
@@ -638,7 +539,6 @@ function syncMetaFromInputs() {
   state.meta.requested_date = todayDateValue();
   if (ui.placedBy) state.meta.placed_by = ui.placedBy.value.trim();
   if (ui.notes) state.meta.notes = ui.notes.value.trim();
-  saveCache();
 }
 
 // =========================
@@ -779,7 +679,7 @@ function setQty(sku, qty) {
       state.dirty = true;
     }
   }
-  saveCache();
+
   renderSelectedSummary();
 }
 
@@ -799,7 +699,7 @@ function buildQtySelectOptions(currentQty) {
 function resetQuantitiesForNewOrder() {
   state.quantities = {};
   state.dirty = false;
-  saveCache();
+
   renderSelectedSummary();
 }
 
@@ -1044,7 +944,6 @@ function backToWizard() {
     else delete state.quantities[sku];
   });
 
-  saveCache();
   state.dirty = true;
   renderSelectedSummary();
 
@@ -1054,13 +953,6 @@ function backToWizard() {
   } else {
     showCatalog();
   }
-}
-
-function isCacheStale() {
-  const cachedAt = localStorage.getItem(CACHE.CACHED_AT);
-  if (!cachedAt) return true;
-  const age = Date.now() - new Date(cachedAt).getTime();
-  return age > CONFIG.CACHE_TTL_MS;
 }
 
 function updateUIAfterRefresh(catalog) {
@@ -1080,11 +972,8 @@ function updateUIAfterRefresh(catalog) {
 
   const iso = catalog.updatedAt || nowIso();
   state.lastCatalogIso = iso;
-  localStorage.setItem(CACHE.UPDATED_AT, iso);
-  localStorage.setItem(CACHE.CACHED_AT, iso);
   setText(ui.lastUpdated, `Catalog: ${new Date(iso).toLocaleString()}`);
 
-  saveCache();
   updateReportOptions();
   if (previousCategory && state.categoryIndex.has(previousCategory)) {
     state.selectedCategory = previousCategory;
@@ -1132,21 +1021,8 @@ async function refreshCatalog({ force = false, background = false } = {}) {
     }
   } catch (err) {
     const message = `Could not refresh catalog. ${err.userMessage || err.message || err}`;
-    const requestUrl = err?.request?.url || AppClient.getBaseUrl();
-    const hint = err?.isNetworkError
-      ? "Network/CORS/deployment issue likely. Verify the Apps Script /exec URL is publicly accessible."
-      : "Check the Apps Script deployment permissions and response payload.";
-    const bannerMessage = `${message} ${hint} URL: ${requestUrl}`;
-    log("Catalog refresh failed", {
-      message,
-      request: err?.request,
-      responseStatus: err?.response?.status,
-      responseText: err?.response?.text,
-      isNetworkError: err?.isNetworkError || err?.name === "TypeError",
-    });
     showError(message);
-    showGlobalError(bannerMessage, "warning");
-    AppClient.showToast("Using cached data (if available).", "warning");
+    showGlobalError("Product refresh unavailable. Open your private pilot link.", "warning");
     buildSteps();
     if (state.selectedCategory) {
       showItems();
@@ -1264,8 +1140,6 @@ async function refreshReports({ force = false } = {}) {
     const responseUpdatedAt = ordersResp.updatedAt || ordersResp.updated_at || "";
     const iso = responseUpdatedAt || nowIso();
     state.ordersUpdatedAt = iso;
-    localStorage.setItem(CACHE.ORDERS, JSON.stringify(state.orders));
-    localStorage.setItem(CACHE.ORDERS_UPDATED_AT, iso);
     if (ordersResp.source === "cache") {
       const cachedLabel = responseUpdatedAt
         ? `History: cached (${new Date(responseUpdatedAt).toLocaleString()})`
@@ -1596,7 +1470,6 @@ function parseMissingItemStatus(status, orderedQty) {
     finalOrdered = Number.isFinite(orderedFromStatus) ? orderedFromStatus : 0;
   }
   if (Number.isFinite(orderedFromStatus) && Number.isFinite(orderedQty) && orderedQty > 0 && orderedQty !== orderedFromStatus) {
-    log("Partial status qty mismatch", { orderedQty, orderedFromStatus, status });
     if (orderedQty < collectedQty && orderedFromStatus >= collectedQty) {
       finalOrdered = orderedFromStatus;
     }
@@ -1711,52 +1584,19 @@ function renderReports() {
     || frames.find((frame) => frame.active)
     || frames[0];
 
-  const categoryDebug = {
-    selectedCategory: compareScope === "category" ? compareCategory : "",
-    ordersInRange: 0,
-    itemsProcessed: 0,
-    itemsMatched: 0,
-    itemsIncluded: 0,
-    sample: [],
-  };
-
   if (compareValid) {
     reportOrders.forEach((order) => {
       if (!order) return;
       const orderDate = parseDateValue(order.requested_date || order.created_at);
       if (!orderDate) return;
       if (!stores.includes(order.store)) return;
-      const inPrimaryRange = primaryFrame.active && isWithinRange(orderDate, primaryFrame.start, primaryFrame.end);
-      if (inPrimaryRange && compareScope === "category") {
-        categoryDebug.ordersInRange += 1;
-      }
-
       let matchedQty = 0;
       (order.items || []).forEach((item) => {
-        if (compareScope === "category" && inPrimaryRange) {
-          categoryDebug.itemsProcessed += 1;
-        }
-        const productMatch = compareScope === "category"
-          ? AppClient.findCatalogProduct?.(item, productMap)
-          : null;
-        if (compareScope === "category" && inPrimaryRange && productMatch) {
-          categoryDebug.itemsMatched += 1;
-        }
         const match = compareScope === "category"
           ? itemMatchesCategory(item, compareTarget, productMap)
           : itemMatchesProduct(item, compareTarget);
         if (!match) return;
         matchedQty += Number(item.qty) || 0;
-        if (compareScope === "category" && inPrimaryRange) {
-          categoryDebug.itemsIncluded += 1;
-          if (categoryDebug.sample.length < 5 && productMatch) {
-            categoryDebug.sample.push({
-              item: item.name || item.sku || "",
-              product: productMatch.name || productMatch.sku || "",
-              category: productMatch.category || "",
-            });
-          }
-        }
       });
       if (!matchedQty) return;
 
@@ -1769,9 +1609,6 @@ function renderReports() {
     });
   }
 
-  if (DEBUG && compareScope === "category") {
-    log("Reports category debug", categoryDebug);
-  }
   const sortTotals = new Map();
   stores.forEach((storeName) => {
     const totals = compareTotals.get(storeName);
@@ -2007,7 +1844,7 @@ function recordOrderHistory(payload, orderId) {
     created_at: nowIso(),
   };
   state.orders.push(entry);
-  localStorage.setItem(CACHE.ORDERS, JSON.stringify(state.orders));
+
   updateReportOptions();
   renderReports();
 }
@@ -2074,17 +1911,6 @@ async function submitOrder() {
     },
   };
 
-  const payloadSummary = {
-    store: payload.store,
-    placed_by: payload.placed_by,
-    requested_date: payload.requested_date,
-    item_count: items.length,
-    total_qty: items.reduce((sum, item) => sum + Number(item.qty || 0), 0),
-  };
-
-  const localOrder = createLocalOrderRecord(payload, items);
-  storeLocalOrder(localOrder);
-
   ui.submitBtn.disabled = true;
   ui.submitBtn.textContent = "Submitting...";
 
@@ -2094,12 +1920,10 @@ async function submitOrder() {
       body: payload,
       cacheBust: true,
       retry: 0,
-      onRequest: ({ url, method }) => {
-        console.info("[OrderPortal] Submit request", { method, url, payload: payloadSummary });
-      },
     });
 
-    const orderId = data.order_id || "(no id)";
+    if (!data.order_id) throw new Error("Missing order receipt.");
+    const orderId = data.order_id;
     showSubmitSuccess(`Order submitted successfully. Order ID: ${orderId}`);
     AppClient.showToast("Order submitted successfully.", "success");
 
@@ -2107,27 +1931,8 @@ async function submitOrder() {
     recordOrderHistory(payload, orderId);
     state.quantities = {};
     state.dirty = false;
-    saveCache();
-
-  } catch (err) {
-    const statusText = err.status ? `HTTP ${err.status}` : "";
-    const responseJson = err.responseJson || err.payload || null;
-    const responseText = !responseJson && err.responseText ? err.responseText.slice(0, 500) : "";
-    const responseSummary = responseJson
-      ? `Response: ${JSON.stringify(responseJson)}`
-      : responseText
-        ? `Response: ${responseText}`
-        : "";
-    const exceptionSummary = err && err.name ? `${err.name}: ${err.message || ""}`.trim() : (err.message || String(err));
-    const requestId = err.payload?.request_id || err.responseJson?.request_id;
-    const details = [statusText, responseSummary, exceptionSummary].filter(Boolean).join(" | ");
-    const hint = err.isNetworkError
-      ? "Network/CORS/deployment issue likely. Verify the Apps Script web app /exec URL and that it is deployed for 'Anyone' access."
-      : details || "Request failed.";
-    const requestIdSuffix = requestId ? ` (Request ID: ${requestId})` : "";
-    showSubmitError(`Submit failed. ${hint}${requestIdSuffix}`);
-    showGlobalError(`Order submission failed. ${hint}${requestIdSuffix}`, "warning");
-    if (DEBUG) console.error(err);
+  } catch {
+    showSubmitError("Order unconfirmed. Check with the pilot coordinator before retrying.");
   } finally {
     state.submitting = false;
     ui.submitBtn.disabled = false;
@@ -2238,23 +2043,9 @@ function wireEvents() {
     ui.categoryJumpMenu.hidden = !ui.categoryJumpMenu.hidden;
   });
 
-  window.addEventListener("storage", (event) => {
-    if (event.key === CACHE.ORDERS) {
-      loadOrders();
-      renderTodayOrders();
-    }
-  });
-
   // Online/offline indicator
   window.addEventListener("online", updateNetStatus);
   window.addEventListener("offline", updateNetStatus);
-
-  window.addEventListener("storage", (event) => {
-    if (event.key === CACHE.ORDERS) {
-      loadOrders();
-      renderTodayOrders();
-    }
-  });
 
   window.addEventListener("focus", () => {
     loadOrders();
@@ -2299,4 +2090,4 @@ function init() {
   }
 }
 
-init();
+if (window.AppClient?.available) init();

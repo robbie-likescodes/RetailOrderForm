@@ -23,15 +23,42 @@ class PilotRoutes(unittest.TestCase):
         thread.start()
         cls.addClassCleanup(cls.server.shutdown)
 
-    def get(self, path, role=None):
+    def request(self, method, path, role=None, headers=None, body=None):
         conn = HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
         try:
-            headers = {'Authorization': 'Bearer ' + self.server.keys[role]} if role else {}
-            conn.request('GET', path, headers=headers)
+            headers = dict(headers or {})
+            if role:
+                headers['Authorization'] = 'Bearer ' + self.server.keys[role]
+            conn.request(method, path, headers=headers, body=body)
             response = conn.getresponse()
             return response.status, response.read()
         finally:
             conn.close()
+
+    def get(self, path, role=None):
+        return self.request('GET', path, role)
+
+    def test_api_checks_browser_origin_and_fetch_site(self):
+        local = f'http://127.0.0.1:{self.server.server_port}'
+        for headers in ({'Origin': 'null'}, {'Origin': 'https://example.invalid'},
+                        {'Origin': local + '0'}, {'Sec-Fetch-Site': 'same-site'},
+                        {'Origin': local, 'Sec-Fetch-Site': 'cross-site'}):
+            with self.subTest(headers=headers):
+                self.assertEqual(self.request('GET', '/api/driver', 'driver', headers)[0], 403)
+                post = {**headers, 'Content-Type': 'application/json'}
+                self.assertEqual(self.request('POST', '/api/driver', 'driver', post, b'{}')[0], 403)
+        headers = {'Origin': local, 'Sec-Fetch-Site': 'same-origin'}
+        self.assertEqual(self.request('GET', '/api/driver', 'driver', headers)[0], 200)
+
+    def test_post_requires_json(self):
+        def submit(headers):
+            return self.request('POST', '/api/barista', 'barista', headers,
+                                b'{"action":"create","payload":null}')[0]
+
+        for headers in ({}, {'Content-Type': 'text/plain'}, {'Content-Type': 'application/x-www-form-urlencoded'}):
+            self.assertEqual(submit(headers), 415)
+        # JSON with a charset reaches the application payload validator.
+        self.assertEqual(submit({'Content-Type': 'application/json; charset=UTF-8'}), 400)
 
     def test_serves_checked_in_role_pages_and_assets(self):
         for role in ('barista', 'driver', 'manager'):

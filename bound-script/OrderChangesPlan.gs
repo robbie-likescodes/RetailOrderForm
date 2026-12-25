@@ -3,6 +3,7 @@
  * Adds one planning tab with fictional examples. No deployment required.
  */
 function addOrderChangesPlan() {
+  if (!isOwner_()) throw new Error("Access denied.");
   const book = SpreadsheetApp.getActiveSpreadsheet();
   const name = 'Changes and shortages';
   const required = ['Project Plan', 'Barista Flow', 'Driver Flow', 'Manager Flow'];
@@ -13,7 +14,7 @@ function addOrderChangesPlan() {
     return message;
   };
 
-  if (!book || book.getId() !== '__RETAIL_SPREADSHEET_ID__') {
+  if (!book || book.getId() !== CONFIG.spreadsheetId) {
     throw new Error(report('Open the original Retail Order Form Database and run this from its bound editor.'));
   }
   const lock = LockService.getDocumentLock();
@@ -22,9 +23,10 @@ function addOrderChangesPlan() {
   }
 
   let created = null;
+  let missing = [];
   try {
-    const missing = required.filter(tab => !book.getSheetByName(tab));
-    if (missing.length) throw new Error('Missing planning tabs — ' + missing.join(', '));
+    missing = required.filter(tab => !book.getSheetByName(tab));
+    if (missing.length) throw new Error('Missing planning tabs.');
     if (book.getSheetByName(name)) {
       return report('The Changes and shortages tab already exists. It was left unchanged.');
     }
@@ -101,7 +103,7 @@ function addOrderChangesPlan() {
     SpreadsheetApp.flush();
     created = null;
     return report('Added Changes and shortages. See row 20 for the late edit and rows 25–27 for stock examples.');
-  } catch (error) {
+  } catch (_) {
     let status = 'No new tab was created.';
     if (created) {
       try {
@@ -112,8 +114,8 @@ function addOrderChangesPlan() {
         status = 'Check the new tab. Cleanup could not be confirmed.';
       }
     }
-    report(status + ' ' + error.message);
-    throw error;
+    const reason = missing.length ? 'Missing planning tabs — ' + missing.join(', ') : 'Could not add the plan.';
+    throw new Error(report(reason + ' ' + status));
   } finally {
     lock.releaseLock();
   }

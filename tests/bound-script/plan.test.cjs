@@ -9,7 +9,7 @@ const source = readFileSync(join(__dirname, '../../bound-script/OrderChangesPlan
 const required = ['Project Plan', 'Barista Flow', 'Driver Flow', 'Manager Flow'];
 const plan = 'Changes and shortages';
 
-function fixture({id = 'fixture-book', busy = false, failFlush = false} = {}) {
+function fixture({owner = true, id = 'fixture-book', busy = false, failFlush = false} = {}) {
   const tabs = new Map(required.map(name => [name, Object.freeze({name})]));
   const state = {tabs, locked:false, releases:0, inserts:0, deletes:0, messages:[], formats:{}};
   const lock = {
@@ -57,6 +57,8 @@ function fixture({id = 'fixture-book', busy = false, failFlush = false} = {}) {
     },
   };
   const context = {
+    CONFIG: {spreadsheetId: "fixture-book"},
+    isOwner_: () => owner,
     LockService: {getDocumentLock: () => lock},
     SpreadsheetApp: {
       getActiveSpreadsheet: () => book,
@@ -69,7 +71,7 @@ function fixture({id = 'fixture-book', busy = false, failFlush = false} = {}) {
       },
     },
   };
-  vm.runInNewContext(source.replaceAll('__RETAIL_SPREADSHEET_ID__', 'fixture-book'), context);
+  vm.runInNewContext(source, context);
   assert.equal(state.inserts, 0, 'Loading the file must leave the spreadsheet alone');
   state.run = context.addOrderChangesPlan;
   return state;
@@ -135,11 +137,19 @@ test('repeating the installer preserves edits to an existing tab', () => {
 test('a failed write removes only the new tab, releases the lock and permits retry', () => {
   const app = fixture({failFlush:true});
   const original = new Map(app.tabs);
-  assert.throws(app.run, /Simulated write failure/);
+  assert.throws(app.run, /unfinished tab was removed/);
+  assert.doesNotMatch(app.messages.join(' '), /Simulated write failure/);
   assert.deepEqual(app.tabs, original);
   assert.equal(app.deletes, 1);
   assert.equal(app.releases, 1);
   app.run();
   assert.ok(app.tabs.has(plan));
   assert.equal(app.releases, 2);
+});
+
+test('only the signed-in owner can add the planning tab', () => {
+  const app = fixture({owner:false});
+  assert.throws(app.run, /access denied/i);
+  assert.equal(app.inserts, 0);
+  assert.equal(app.releases, 0);
 });

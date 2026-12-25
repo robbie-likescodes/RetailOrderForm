@@ -97,12 +97,9 @@ function buildIifDocNum_(orderRow, fallbackId) {
  * - QB List (Products sheet -> qb_list)
  */
 function buildOrderIifExport_(orderId) {
-  const orders = getSheetRows_(CONFIG.sheets.orders);
+  const orderRow = pilotOrders_().find(row => String(row.order_id).trim() === orderId);
+  if (!orderRow) return {error: "Order unavailable."};
   const products = getSheetRows_(CONFIG.sheets.products);
-  const orderRow = orders.find(row => String(row.order_id || "").trim() === String(orderId || "").trim());
-  if (!orderRow) {
-    return { error: "Order not found.", details: { order_id: orderId } };
-  }
 
   const items = extractOrderItems_(orderRow)
     .map(item => ({

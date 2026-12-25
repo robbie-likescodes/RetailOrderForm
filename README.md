@@ -1,6 +1,6 @@
 # Retail Order Form
 
-Phase 1 uses the original **Retail Order Form Database** for the Google integration. See the [bound script guide](docs/original-workbook.md) for the module split and the changes and shortages plan. Rehearse the new ordering workflow in the [local pilot](pilot/README.md).
+Phase 2 limits the original **Retail Order Form Database** app to the verified owner. Follow the [owner checklist](docs/original-workbook.md) to review Drive sharing, archive the old web apps and run the read-only Google check. Rehearse the new ordering workflow with fictional data in the [local pilot](pilot/README.md).
 
 ## What runs today
 
@@ -16,9 +16,9 @@ Phase 1 uses the original **Retail Order Form Database** for the Google integrat
 | `integrations/office-email/` | Archived email functions, excluded from the Google test project |
 | `tests/` | Local order, browser and simulated Google service tests |
 
-The original HTML, CSS and JavaScript remain at their original root paths for existing bookmarks. **Those pages still reference the pre-existing Apps Script endpoint.** Use the printed pilot links for experiments. Opening the new role HTML files on static hosting leaves them offline.
+The old bookmarks in this branch show a retirement notice and have no connection to Google. Existing web deployments and hosted copies must be retired separately. Use the printed local pilot links in separate tabs on one computer. Those temporary links grant a role without verifying individual identities. Opening the new role HTML files on static hosting leaves them offline.
 
-The three new pages run together on one computer with `python3 pilot/server.py`. Their event history, corrections, delivery totals and reports use local SQLite. The separate Google backend implements the original catalog, submit, status, history and IIF request formats with test-only access controls. It has no live spreadsheet ID or mail integration. It cannot serve the new role pages yet.
+The three new pages run together on one computer with `python3 pilot/server.py`. Their event history, corrections, delivery totals and reports use local SQLite. The optional Google test backend implements the original catalog, submit, status, history and IIF request formats with test-only access controls. It has no live spreadsheet ID or mail integration. It cannot serve the new role pages yet.
 
 ## Separate Google test project
 
@@ -43,9 +43,9 @@ The test Orders layout remains 311 columns. The test project stores the requeste
 Run from this folder. Node 20+ and Python 3.10+ cover the two unit suites. Browser tests additionally use Python Playwright and Chromium.
 
 ```sh
-node --test tests/apps-script/*.test.cjs tests/bound-script/*.test.cjs
+node --test tests/apps-script/*.test.cjs tests/bound-script/*.test.cjs tests/legacy/*.test.cjs
 python3 -m unittest discover -s tests/pilot -v
 python3 tests/pilot/browser.py
 ```
 
-Google tests use an in-memory simulation. They cannot verify Google consent, protected browser sessions, quotas or the hosted project. The [Google setup guide](docs/google-test.md) includes the real catalog check.
+Google tests use an in-memory simulation. They cannot verify Google consent, protected browser sessions, quotas or the hosted project. Use the [owner checklist](docs/original-workbook.md) for the original workbook. The [Google test setup](docs/google-test.md) applies only to the optional separate test workbook.

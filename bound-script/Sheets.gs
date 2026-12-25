@@ -38,10 +38,19 @@ function getSheetRows_(sheetName) {
 }
 
 function getSpreadsheet_() {
-  if (CONFIG.spreadsheetId) {
-    return SpreadsheetApp.openById(CONFIG.spreadsheetId);
+  const id = CONFIG.spreadsheetId;
+  if (typeof id !== "string" || !/^[a-zA-Z0-9_-]+$/.test(id) || /^__/.test(id)) {
+    throw new Error("Spreadsheet is not configured.");
   }
-  return SpreadsheetApp.getActiveSpreadsheet();
+  const book = SpreadsheetApp.openById(id);
+  if (!book || book.getId() !== id) throw new Error("Spreadsheet unavailable.");
+  return book;
+}
+
+function boundShopMatches_(store) {
+  return typeof store === "string" && store.length <= 80 &&
+    typeof CONFIG.store === "string" && CONFIG.store.trim().length > 0 &&
+    store.trim().toLowerCase() === CONFIG.store.trim().toLowerCase();
 }
 
 function isRowActive_(row) {
@@ -182,69 +191,12 @@ function getHeaderIndex_(sheet, headerName) {
   return headers.indexOf(normalizeHeader_(headerName)) + 1;
 }
 
-function ensureOrdersEmailSentColumn_(sheet, expectedHeaders) {
-  if (!sheet) return;
-  const expectedIndex = expectedHeaders.map(normalizeHeader_).indexOf("email_sent_at") + 1;
-  if (!expectedIndex) return;
-  const existingIndex = getHeaderIndex_(sheet, "email_sent_at");
-  if (existingIndex) return;
-  sheet.insertColumnBefore(expectedIndex);
-  sheet.getRange(1, expectedIndex).setValue(expectedHeaders[expectedIndex - 1]);
-}
-
-function validateOrdersHeader_(sheet, expectedHeaders) {
-  if (!sheet || !expectedHeaders || !expectedHeaders.length) return null;
-  const lastColumn = Math.max(sheet.getLastColumn(), expectedHeaders.length);
-  const actual = sheet.getRange(1, 1, 1, lastColumn).getValues()[0].map(cell => String(cell || "").trim());
-  const expected = expectedHeaders.map(header => String(header || "").trim());
-  const mismatches = [];
-
-  expected.forEach((header, index) => {
-    const actualValue = actual[index] || "";
-    if (actualValue !== header) {
-      mismatches.push({ index: index + 1, expected: header, actual: actualValue });
-    }
-  });
-
-  const extra = actual.slice(expected.length).filter(value => String(value || "").trim() !== "");
-  if (extra.length) {
-    mismatches.push({ index: expected.length + 1, expected: "(no extra columns)", actual: extra.join(", ") });
-  }
-
-  if (!mismatches.length) return null;
-  return {
-    message: "Orders sheet header mismatch. Fix row 1 headers before submitting orders.",
-    code: "HEADER_MISMATCH",
-    details: { mismatches },
-  };
-}
-
-function logOrderError_(requestId, stage, message, payload, err) {
-  try {
-    const sheet = ensureSheet_(CONFIG.sheets.orderErrors, [
-      "timestamp",
-      "request_id",
-      "stage",
-      "message",
-      "stack",
-      "payload_json",
-    ]);
-    const stack = err && err.stack ? err.stack : "";
-    const payloadJson = payload ? JSON.stringify(payload) : "";
-    sheet.appendRow([new Date().toISOString(), requestId || "", stage || "", message || "", stack, payloadJson]);
-  } catch (error) {
-    Logger.log("logOrderError failed: %s", error);
-  }
-}
-
-function ensureSheet_(name, headers) {
-  const ss = getSpreadsheet_();
-  let sheet = ss.getSheetByName(name);
-  if (!sheet) sheet = ss.insertSheet(name);
-
-  if (sheet.getLastRow() === 0 && headers && headers.length) {
-    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-  }
-
+// Never create, reorder or repair spreadsheet columns during an order request.
+function writableOrdersSheet_() {
+  const sheet = getSpreadsheet_().getSheetByName(CONFIG.sheets.orders);
+  const expected = buildOrderHeaders_(100);
+  if (!sheet || sheet.getLastRow() < 1 || sheet.getLastColumn() !== expected.length) return null;
+  const headers = sheet.getRange(1, 1, 1, expected.length).getValues()[0];
+  if (!expected.every((name, i) => headers[i] === name)) return null;
   return sheet;
 }

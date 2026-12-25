@@ -56,7 +56,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def handle_request(self):
-        check(self.headers.get('Host') == f'127.0.0.1:{self.server.server_port}',
+        host = f'127.0.0.1:{self.server.server_port}'
+        check(self.headers.get_all('Host') == [host],
               'Use the local link printed in the terminal.', 403)
         path = urlsplit(self.path).path
         if self.command == 'GET':
@@ -72,13 +73,21 @@ class Handler(BaseHTTPRequestHandler):
 
         role = ENDPOINTS.get(path)
         check(role, 'Open a role link from the local server.', 404)
+        # Same-origin GETs and non-browser clients can omit these headers.
+        # If supplied, each must identify this exact origin, including the port.
+        check(self.headers.get_all('Origin', []) in ([], ['http://' + host]) and
+              self.headers.get_all('Sec-Fetch-Site', []) in ([], ['same-origin']),
+              'Use the local role page for this request.', 403)
         supplied = self.headers.get('Authorization', '').encode()
         expected = ('Bearer ' + self.server.keys[role]).encode()
-        check(secrets.compare_digest(supplied, expected),
+        check(len(self.headers.get_all('Authorization', [])) == 1 and secrets.compare_digest(supplied, expected),
               'Open the current role link from the test server.', 403)
         if self.command == 'GET':
             return self.respond(200, self.server.store.read(role))
 
+        check(len(self.headers.get_all('Content-Type', [])) == 1 and
+              self.headers.get_content_type() == 'application/json',
+              'Send an application/json request.', 415)
         length = int(self.headers.get('Content-Length', '0'))
         check(0 < length <= 100_000, 'Invalid submission length.')
         raw = json.loads(self.rfile.read(length))

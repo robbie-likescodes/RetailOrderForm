@@ -1,55 +1,31 @@
-/**
- * Retail Order Portal - Google Apps Script Web App (Full)
- * -------------------------------------------------------
- * Endpoints:
- *  GET  /exec?action=categories
- *  GET  /exec?action=products
- *  GET  /exec?action=listOrders
- *  GET  /exec?action=health
- *  POST /exec?action=submitOrder
- *  POST /exec?action=updateOrderStatus
- *  POST /exec?action=updateOrderItemStatus
- */
-
+// The original container only. Unfilled repository templates deny access.
 const CONFIG = {
-  spreadsheetId: "",
-  apiVersion: "2026-01-21",
-  officeEmail: "__OFFICE_EMAIL__",
-  auth: {
-    requireToken: false,
-    // Token auth intentionally disabled for "anyone with link" mode.
-    sharedToken: "",
-  },
-  cors: {
-    allowOrigin: "*",
-    allowMethods: "GET,POST,OPTIONS",
-    allowHeaders: "Content-Type, Cache-Control, Pragma",
-    maxAgeSeconds: "3600",
-  },
+  spreadsheetId: "__RETAIL_SPREADSHEET_ID__",
+  ownerEmail: "__RETAIL_OWNER_EMAIL__",
+  store: "Lake Otis",
+  apiVersion: "2.0-private",
   sheets: {
     categories: "Categories",
     products: "Products",
     orders: "Orders",
     orderItems: "OrderItems",
-    orderErrors: "OrderErrors",
-    contacts: "Contacts",
   },
 };
+
+// OrderItems can be linked by ID alone, so count duplicates across all stores.
+function pilotOrders_() {
+  const all = getSheetRows_(CONFIG.sheets.orders);
+  const id = row => String(row.order_id || "").trim();
+  const counts = new Map();
+  for (const row of all) counts.set(id(row), (counts.get(id(row)) || 0) + 1);
+  return all.filter(row => id(row) && counts.get(id(row)) === 1 && boundShopMatches_(row.store));
+}
 
 function doGet(e) {
   const requestId = Utilities.getUuid();
   try {
+    if (!isOwner_()) return denied_(requestId);
     const action = getAction_(e).toLowerCase();
-    Logger.log("doGet request %s action=%s cid=%s", requestId, action, getCorrelationId_(e));
-
-    if (!action) {
-      return jsonResponse(buildError_(
-        "Missing action.",
-        "MISSING_ACTION",
-        { expected: ["categories", "products", "listOrders", "exportOrderIif", "health"] },
-        requestId
-      ));
-    }
 
     if (action === "categories") {
       const rows = getSheetRows_(CONFIG.sheets.categories)
@@ -94,11 +70,8 @@ function doGet(e) {
         return Number.isNaN(parsed) ? 0 : parsed;
       };
 
-      const orderRows = getSheetRows_(CONFIG.sheets.orders)
-        .filter(row => row.order_id && row.store)
+      const orderRows = pilotOrders_()
         .sort((a, b) => {
-          const storeCompare = String(a.store || "").localeCompare(String(b.store || ""));
-          if (storeCompare !== 0) return storeCompare;
           const bTime = getTime(getFirstValue_(b, ["created_at", "timestamp", "created", "submitted_at", "submitted", "order_date", "date"]));
           const aTime = getTime(getFirstValue_(a, ["created_at", "timestamp", "created", "submitted_at", "submitted", "order_date", "date"]));
           return bTime - aTime;
@@ -111,12 +84,13 @@ function doGet(e) {
         itemRows = [];
       }
 
+      const visibleIds = new Set(orderRows.map(row => String(row.order_id).trim()));
       const itemsByOrder = new Map();
       itemRows
         .filter(row => row.order_id && (row.sku || row.item_name))
         .forEach(row => {
           const orderId = String(row.order_id || "").trim();
-          if (!orderId) return;
+          if (!visibleIds.has(orderId) || (row.store && !boundShopMatches_(row.store))) return;
           const item = {
             order_id: orderId,
             item_no: String(row.item_no || "").trim(),
@@ -180,7 +154,6 @@ function doGet(e) {
           created_at: createdAt,
           store: String(row.store || "").trim(),
           placed_by: String(row.placed_by || "").trim(),
-          email: String(row.email || "").trim(),
           requested_date: requestedDate,
           notes: String(row.notes || "").trim(),
           item_count: itemCount,
@@ -200,8 +173,8 @@ function doGet(e) {
 
     if (action === "exportorderiif") {
       const orderId = String((e && e.parameter && e.parameter.order_id) || "").trim();
-      if (!orderId) {
-        return jsonResponse(buildError_("Missing order_id.", "MISSING_ORDER_ID", null, requestId));
+      if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(orderId)) {
+        return jsonResponse(buildError_("Invalid order ID.", "INVALID_ORDER_ID", null, requestId));
       }
 
       const exportPayload = buildOrderIifExport_(orderId);
@@ -222,19 +195,35 @@ function doGet(e) {
       return jsonResponse(buildSuccess_({
         action,
         request_id: requestId,
-        sheet_id: CONFIG.spreadsheetId || SpreadsheetApp.getActiveSpreadsheet().getId(),
         counts: { categories: categories.length, products: products.length },
       }, requestId));
     }
 
-    return jsonResponse(buildError_(
-      `Unknown action: ${action}`,
-      "UNKNOWN_ACTION",
-      { received: action, expected: ["categories", "products", "listOrders", "exportOrderIif", "health"] },
-      requestId
-    ));
-  } catch (err) {
-    Logger.log("doGet error %s: %s", requestId, err);
-    return jsonResponse(buildError_(String(err), "UNHANDLED_ERROR", null, requestId));
+    return jsonResponse(buildError_("Unsupported action.", "UNKNOWN_ACTION", null, requestId));
+  } catch (_) {
+    return jsonResponse(buildError_("Could not read the workbook.", "READ_FAILED", null, requestId));
   }
+}
+
+// Editor-only readiness check. Does not run through the web router, change
+// sharing, or write test data. Sharing and deployments also need UI review.
+function checkRetailSecurity() {
+  if (!isOwner_()) throw new Error("Access denied.");
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  if (!book || book.getId() !== CONFIG.spreadsheetId) throw new Error("Wrong workbook.");
+  const owner = book.getOwner();
+  if (!owner || owner.getEmail().trim().toLowerCase() !== CONFIG.ownerEmail.toLowerCase()) {
+    throw new Error("Review the spreadsheet owner.");
+  }
+  const others = book.getEditors().filter(user =>
+    user.getEmail().trim().toLowerCase() !== CONFIG.ownerEmail.toLowerCase());
+  const checks = [
+    "Owner and workbook confirmed.",
+    "Other listed editors: " + others.length + ".",
+    "Listed viewers and commenters: " + book.getViewers().length + ".",
+    writableOrdersSheet_() ? "Orders headers match." : "Orders headers need review. Writes blocked.",
+    "Check link sharing, publishing and deployments separately."
+  ];
+  console.log(checks.join(" "));
+  return checks;
 }

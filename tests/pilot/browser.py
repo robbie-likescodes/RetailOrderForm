@@ -37,9 +37,45 @@ def test_static_pages(browser):
     print('PASS static pages stay offline')
 
 
+def test_role_links(browser, srv):
+    base = f'http://127.0.0.1:{srv.server_port}/'
+    with browser.new_context(service_workers='block') as ctx:
+        ctx.route('**/*', lambda r: r.continue_() if r.request.url.startswith(base) else r.abort())
+        page = ctx.new_page()
+        page.set_default_timeout(5000)
+
+        def saved_roles():
+            return page.evaluate("Object.keys(sessionStorage).filter(k => k.startsWith('lake-access-'))")
+
+        page.goto(base + 'barista#' + srv.keys['barista'])
+        page.wait_for_selector('#newOrder')
+        assert page.url == base + 'barista'
+        assert saved_roles() == ['lake-access-barista']
+        page.reload()
+        page.wait_for_selector('#newOrder')
+
+        # Same-document navigation must drop the old role, even for a malformed link.
+        page.evaluate("location.hash = 'incomplete'")
+        page.wait_for_selector('#app h1', state='visible')
+        page.wait_for_function("!location.hash && typeof window.Portal === 'undefined'")
+        assert saved_roles() == []
+
+        page.goto(base + 'barista#' + srv.keys['barista'])
+        page.wait_for_selector('#newOrder')
+        with page.expect_response(base + 'api/driver') as response:
+            page.goto(base + 'driver#' + srv.keys['barista'])
+        assert response.value.status == 403
+        assert saved_roles() == []
+        page.reload()
+        assert 'Local pilot only' in page.inner_text('#app')
+    print('PASS role links survive reload and discard invalid or wrong-role access')
+
+
 def run(browser,late,db):
     with make_server(0,db) as srv:
         threading.Thread(target=srv.serve_forever,daemon=True).start()
+        if not late:
+            test_role_links(browser, srv)
         errors=[]
         def view(role,width=390):
             ctx=browser.new_context(service_workers='block',viewport=dict(width=width,height=844),timezone_id='America/Anchorage')

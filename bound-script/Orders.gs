@@ -1,213 +1,100 @@
 function doPost(e) {
   const requestId = Utilities.getUuid();
   try {
-    const payload = parseJson_(e);
-    const action = getAction_(e).toLowerCase() || "submitorder";
-    Logger.log("doPost request %s action=%s cid=%s", requestId, action, getCorrelationId_(e, payload));
-    Logger.log("doPost parseJson ok requestId=%s", requestId);
+    if (!isOwner_()) return denied_(requestId);
+    if (!validWriteRequest_(e)) return denied_(requestId);
 
-    if (action === "updateorderstatus") {
-      const tokenError = validateToken_(payload);
-      if (tokenError) {
-        Logger.log("doPost validateToken failed requestId=%s", requestId);
-        logOrderError_(requestId, "validateToken", tokenError.message, payload);
-        return jsonResponse(buildError_(
-          tokenError.message,
-          tokenError.code,
-          tokenError.details,
-          requestId
-        ));
+    const action = getAction_(e).toLowerCase();
+    if (!["submitorder", "updateorderstatus", "updateorderitemstatus"].includes(action)) {
+      return jsonResponse(buildError_("Unsupported action.", "UNKNOWN_ACTION", null, requestId));
+    }
+    if (typeof e.postData?.contents !== "string" || e.postData.contents.length > 65536) {
+      return jsonResponse(buildError_("Invalid request size.", "INVALID_BODY", null, requestId));
+    }
+    let payload;
+    try {
+      payload = parseJson_(e);
+    } catch (_) {
+      return jsonResponse(buildError_("Invalid order data.", "INVALID_JSON_BODY", null, requestId));
+    }
+    if (!isRecord_(payload)) {
+      return jsonResponse(buildError_("Expected an object.", "INVALID_JSON_BODY", null, requestId));
+    }
+    if (action === "submitorder" || payload.store !== undefined) {
+      if (!boundShopMatches_(payload.store)) {
+        return jsonResponse(buildError_("Invalid shop.", "INVALID_STORE", null, requestId));
       }
-
-      return jsonResponse(updateOrderStatus_(payload, requestId));
     }
-
-    if (action === "updateorderitemstatus") {
-      const tokenError = validateToken_(payload);
-      if (tokenError) {
-        Logger.log("doPost validateToken failed requestId=%s", requestId);
-        logOrderError_(requestId, "validateToken", tokenError.message, payload);
-        return jsonResponse(buildError_(
-          tokenError.message,
-          tokenError.code,
-          tokenError.details,
-          requestId
-        ));
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(10000)) {
+      return jsonResponse(buildError_("Another write is in progress.", "BUSY", null, requestId));
+    }
+    try {
+      const sheet = writableOrdersSheet_();
+      if (!sheet) {
+        return jsonResponse(buildError_("Check the Orders sheet and its headers.", "HEADER_MISMATCH", null, requestId));
       }
-
-      return jsonResponse(updateOrderItemStatus_(payload, requestId));
+      if (action === "submitorder") return jsonResponse(submitOrder_(sheet, payload, requestId));
+      if (action === "updateorderstatus") return jsonResponse(updateOrderStatus_(sheet, payload, requestId));
+      return jsonResponse(updateOrderItemStatus_(sheet, payload, requestId));
+    } finally {
+      try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
     }
-
-    if (action !== "submitorder") {
-      return jsonResponse(buildError_(
-        `Unknown action: ${action}`,
-        "UNKNOWN_ACTION",
-        { expected: ["submitOrder", "updateOrderStatus", "updateOrderItemStatus"] },
-        requestId
-      ));
-    }
-
-    const tokenError = validateToken_(payload);
-    if (tokenError) {
-      Logger.log("doPost validateToken failed requestId=%s", requestId);
-      logOrderError_(requestId, "validateToken", tokenError.message, payload);
-      return jsonResponse(buildError_(
-        tokenError.message,
-        tokenError.code,
-        tokenError.details,
-        requestId
-      ));
-    }
-
-    const validationError = validateOrder_(payload);
-    if (validationError) {
-      Logger.log("doPost validateOrder failed requestId=%s", requestId);
-      logOrderError_(requestId, "validateOrder", validationError.message, payload);
-      return jsonResponse(buildError_(
-        validationError.message,
-        validationError.code,
-        validationError.details,
-        requestId
-      ));
-    }
-
-    const orderId = Utilities.getUuid();
-    const maxProducts = 100;
-    const orderHeaders = buildOrderHeaders_(maxProducts);
-
-    const normalized = normalizeItems_(payload.items);
-    if (normalized.rejected.length) {
-      Logger.log("doPost normalizeItems rejected requestId=%s", requestId);
-      logOrderError_(requestId, "normalizeItems", "Invalid items.", payload, normalized.rejected);
-      return jsonResponse(buildError_(
-        "Order has invalid items.",
-        "INVALID_ITEMS",
-        { rejected_items: normalized.rejected },
-        requestId
-      ));
-    }
-
-    const ordersSheet = ensureSheet_(CONFIG.sheets.orders, orderHeaders);
-    ensureOrdersEmailSentColumn_(ordersSheet, orderHeaders);
-    const headerError = validateOrdersHeader_(ordersSheet, orderHeaders);
-    if (headerError) {
-      Logger.log("doPost validateHeaders failed requestId=%s", requestId);
-      logOrderError_(requestId, "validateHeaders", headerError.message, payload, headerError.details);
-      return jsonResponse(buildError_(
-        headerError.message,
-        headerError.code,
-        headerError.details,
-        requestId
-      ));
-    }
-
-    const itemCells = buildProductCells_(normalized.items, maxProducts);
-    const itemsSummary = buildItemsSummary_(normalized.items);
-
-    const row = [
-      orderId,
-      payload.timestamp,
-      payload.store,
-      payload.placed_by,
-      payload.phone || "",
-      payload.email || "",
-      payload.notes || "",
-      JSON.stringify(normalized.items),
-      itemsSummary,
-      payload.status || "",
-      "",
-      ...itemCells,
-    ];
-
-    if (row.length !== orderHeaders.length) {
-      const errorMessage = `Order row length mismatch. Expected ${orderHeaders.length}, got ${row.length}.`;
-      Logger.log("doPost row length mismatch requestId=%s", requestId);
-      logOrderError_(requestId, "appendRow", errorMessage, payload, { expected: orderHeaders.length, actual: row.length });
-      return jsonResponse(buildError_(errorMessage, "ROW_LENGTH_MISMATCH", null, requestId));
-    }
-
-    Logger.log("doPost appendRow requestId=%s", requestId);
-    ordersSheet.appendRow(row);
-    const appendedRow = ordersSheet.getLastRow();
-
-    Logger.log("doPost sendEmail requestId=%s", requestId);
-    const emailError = sendOfficeEmail_(payload, orderId, itemsSummary, { sheet: ordersSheet, rowIndex: appendedRow });
-
-    const response = { order_id: orderId, request_id: requestId };
-    if (emailError) {
-      response.warnings = [{ code: "EMAIL_FAILED", message: emailError }];
-      response.email_status = "failed";
-      response.email_error = emailError;
-    } else {
-      response.email_status = "sent";
-    }
-    return jsonResponse(buildSuccess_(response, requestId));
-  } catch (err) {
-    const message = err && err.message ? err.message : String(err);
-    Logger.log("doPost error %s: %s", requestId, message);
-    logOrderError_(requestId, "unhandled", message, null, err);
-    return jsonResponse(buildError_(message, "UNHANDLED_ERROR", null, requestId));
+  } catch (_) {
+    // The write may have succeeded even if the flush failed. Do not automatically retry.
+    return jsonResponse(buildError_("Save unconfirmed. Check order history before retrying.", "WRITE_UNCONFIRMED", null, requestId));
   }
 }
 
-function validateOrder_(payload) {
-  if (!payload) {
-    return { message: "Missing order payload.", code: "MISSING_PAYLOAD" };
-  }
-  if (!payload.store) {
-    return { message: "Store is required.", code: "MISSING_STORE" };
-  }
-  if (!payload.timestamp) {
-    return { message: "Timestamp is required.", code: "MISSING_TIMESTAMP" };
-  }
-  if (!payload.placed_by) {
-    return { message: "Placed by is required.", code: "MISSING_PLACED_BY" };
-  }
-  return null;
+function isRecord_(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function normalizeItems_(items) {
-  const normalizedItems = [];
-  const rejectedItems = [];
+// Reject formula prefixes after trimming and prohibit hidden control characters.
+// Notes may include ordinary line breaks. Other fields must fit on one line.
+function validCellText_(value, limit, notes) {
+  if (typeof value !== "string" || value.length > limit) return false;
+  if (/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/.test(value)) return false;
+  if (!notes && /[\r\n]/.test(value)) return false;
+  const trimmed = value.trim();
+  return (notes || trimmed.length > 0) && !/^[=+@-]/.test(trimmed);
+}
 
-  (items || []).forEach((item, index) => {
-    const normalized = {
-      name: String(item.name || "").trim(),
-      qty: Number(item.qty || 0),
-    };
-    const reasons = [];
-    if (!normalized.name) reasons.push("Missing name.");
-    if (!Number.isFinite(normalized.qty) || normalized.qty <= 0) {
-      reasons.push("Quantity must be greater than zero.");
+function validOrderTimestamp_(value) {
+  if (typeof value !== "string" || value.length > 32) return false;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) return false;
+  const day = value.slice(0, 10);
+  return Number.isFinite(Date.parse(value)) && new Date(day).toISOString().slice(0, 10) === day;
+}
+
+function submitOrder_(sheet, payload, requestId) {
+  const notes = payload.notes === undefined ? "" : payload.notes;
+  if (!validCellText_(payload.placed_by, 100) || !validCellText_(notes, 2000, true) ||
+      !validOrderTimestamp_(payload.timestamp)) {
+    return buildError_("Check staff name, notes and timestamp.", "INVALID_ORDER", null, requestId);
+  }
+  if (!Array.isArray(payload.items) || payload.items.length < 1 || payload.items.length > 100) {
+    return buildError_("Select between 1 and 100 items.", "INVALID_ITEM_COUNT", null, requestId);
+  }
+  const items = [];
+  for (const item of payload.items) {
+    if (!isRecord_(item) || !validCellText_(item.name, 150) ||
+        !Number.isInteger(item.qty) || item.qty < 1 || item.qty > 9999) {
+      return buildError_("Check product names and whole quantities.", "INVALID_ITEMS", null, requestId);
     }
+    items.push({name: item.name.trim(), qty: item.qty});
+  }
 
-    if (reasons.length) {
-      rejectedItems.push({
-        index,
-        reasons,
-        item: normalized,
-      });
-    } else {
-      normalizedItems.push(normalized);
-    }
-  });
-
-  return { items: normalizedItems, rejected: rejectedItems };
-}
-
-function buildProductCells_(items, maxProducts) {
-  const cells = new Array(maxProducts * 3).fill("");
-  items.slice(0, maxProducts).forEach((item, index) => {
-    const offset = index * 3;
-    cells[offset] = item.name;
-    cells[offset + 1] = item.qty;
-    cells[offset + 2] = "";
-  });
-  return cells;
-}
-
-function buildItemsSummary_(items) {
-  return items
-    .map(item => `${item.name} x${item.qty}`)
-    .join(", ");
+  const orderId = Utilities.getUuid();
+  // Preserve all 311 columns. Phone, email and notification state stay blank.
+  const row = [
+    orderId, new Date().toISOString(), CONFIG.store, payload.placed_by.trim(), "", "", notes.trim(),
+    JSON.stringify(items), items.map(item => item.name + " x" + item.qty).join(", "), "Not Started", "",
+  ];
+  for (let i = 0; i < 100; i++) {
+    if (i < items.length) row.push(items[i].name, items[i].qty, "");
+    else row.push("", "", "");
+  }
+  sheet.appendRow(row);
+  return buildSuccess_({order_id: orderId, email_status: "disabled"}, requestId);
 }

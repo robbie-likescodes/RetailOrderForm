@@ -5,7 +5,6 @@ const ui = {
   statusTabs: document.getElementById("deliveryStatusTabs"),
 };
 
-const DELIVERY_STATE_KEY = "orderportal_delivery_state_v1";
 const ORDER_STATUS = {
   NOT_STARTED: "Not Started",
   IN_PROGRESS: "In Progress",
@@ -148,32 +147,6 @@ function groupItemsByOrder(items) {
     map.get(orderId).push(item);
   });
   return map;
-}
-
-function loadDeliveryState() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(DELIVERY_STATE_KEY) || "{}");
-    deliveryState = raw && typeof raw === "object" ? raw : {};
-    Object.values(deliveryState).forEach((state) => {
-      if (!state || typeof state !== "object" || !state.items) return;
-      Object.keys(state.items).forEach((key) => {
-        const value = state.items[key];
-        if (typeof value === "string") {
-          if (value === "pulled") {
-            state.items[key] = { status: "Pulled" };
-          } else if (value === "unavailable") {
-            state.items[key] = { status: "Unavailable", pulledQty: 0 };
-          }
-        }
-      });
-    });
-  } catch (err) {
-    deliveryState = {};
-  }
-}
-
-function saveDeliveryState() {
-  localStorage.setItem(DELIVERY_STATE_KEY, JSON.stringify(deliveryState));
 }
 
 function attachItemsToOrders(ordersList, itemsList) {
@@ -371,7 +344,6 @@ function setItemStatus(order, item, status, pulledQty) {
   const derivedStatus = deriveOrderStatusFromItems(order, previousStatus);
   next.status = derivedStatus;
   deliveryState[orderId] = next;
-  saveDeliveryState();
   if (derivedStatus !== previousStatus) {
     if (derivedStatus === ORDER_STATUS.COMPLETE) {
       AppClient.showToast?.("Order Marked as Complete", "success");
@@ -414,7 +386,6 @@ function renderOrders() {
         items: order.delivery.items,
         touched: order.delivery.touched,
       };
-      saveDeliveryState();
     }
     return { ...order, derivedStatus };
   });
@@ -670,7 +641,6 @@ function loadFromCache() {
 }
 
 function init() {
-  loadDeliveryState();
   loadFromCache();
   currentStatusFilter = getActiveStatusFilter();
   updateStatusTabs();
@@ -698,4 +668,4 @@ function init() {
   refreshOrders(ui.refreshBtn);
 }
 
-init();
+if (window.AppClient?.available) init();

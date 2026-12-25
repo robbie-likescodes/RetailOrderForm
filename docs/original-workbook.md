@@ -1,36 +1,49 @@
-# Retail Order Form Database
+# Secure the Retail Order Form Database
 
-The spreadsheet owns a single Apps Script project. The barista, driver and manager pages share one order system. The new role pages still use the local pilot database. The Google source below preserves the original order API.
+Phase 2 keeps access to the Google order handlers limited to the verified owner. Use the original spreadsheet and its bound project. The three staff screens still run locally with fictional orders.
 
-## Add the planning tab
+## Owner checklist in Chrome
 
-Once the modules are saved in the original bound project, open the spreadsheet, select **Extensions → Apps Script**, and open **OrderChangesPlan.gs**. Select **addOrderChangesPlan** in the function list and click **Run** once. Review the permissions requested by Google. Apps Script can request permissions for other functions in this project, including the existing Gmail integration. The plan function itself uses the active spreadsheet and a document lock. It sends no messages.
+1. In the sheet, choose **Share → General access → Restricted → Done**. Under **People with access**, confirm each person and group is intentional. Anyone with editor rights can change the bound code. If available, under the sharing gear turn off **Editors can change permissions and share**. Check the parent folder for inherited access.
+2. Go to **Extensions → Apps Script → Deploy → Manage deployments**. Under **Active**, select each old **Web app** for this project and click **Archive** in the upper right. Confirm the action. Leave unrelated deployments alone. Archiving is reversible. No new deployment is needed for the editor check.
+3. Under **File → Share → Publish to web**, check **Published content & settings**. If previously published, stop publishing the workbook or its tabs. If the only option is **Publish**, close the dialog. Leave publishing off.
+4. In Apps Script refresh the editor, open **Code.gs**, select **checkRetailSecurity** in the function menu and click **Run**. Review any Google consent screen. The current project asks for spreadsheet access and the signed-in email. Stop if mail or unexpected rights are requested. The execution log should confirm the owner, workbook and Orders headers. It also reports counts of other listed editors, viewers and commenters. Look up any unexpected counts in Share. This check reads settings and headers only. It cannot enumerate web deployments, establish all group memberships or check anonymous sharing.
+5. Confirm from a signed-out window that the sheet requires sign-in and the old web app no longer returns a successful health response. A status of 200 can still mean a Google sign-in or error page. Never submit a test order to an old endpoint. Review other saved deployment links, if any.
 
-The new **Changes and shortages** tab contains requirements and fictional examples. Check the following cells.
+The original workbook was previously downloadable without signing in. This alone cannot establish whether anyone else accessed it. If it held real staff or customer information, review available **Drive log events** in the Workspace Admin console for the file and exposure period. Anonymous access may leave incomplete records. Review any temporary organization-wide or department-wide trust granted to clasp and narrow it to the users who need it.
 
-- **D20 and E20** show the old 6 crossed out in red and a bold 7 after a 9:04 AM correction. The pick remains 3.
-- **F26 through H26** show 1 late unit, 3 units for warehouse stock review and 4 units short overall. The earlier edit in row 25 counts all 4 toward stock review.
-- A second run leaves the tab and any edits untouched. The helper checks the workbook ID, the four planning tabs and the destination name before adding anything.
+## What the code protects
 
-This tab documents the workflow. Actual revision logging, separate picked and delivered counts, and staff access checks still need integration before a store pilot. Do not run `myFunction` or `testSendOrderEmail` for this check. They can email real recipients.
+| Control | Behavior |
+| --- | --- |
+| Identity | The web manifest requests **Only myself** and **User accessing the web app**. Every handler verifies the active Google email against the configured owner. Missing identity or unfilled configuration blocks access. |
+| Data boundary | The script opens the configured spreadsheet by ID, checks its identity, and restricts orders and exports to Lake Otis. Duplicate order IDs are excluded. Catalog responses use the workbook's active rows. |
+| Writes | Require a supported JSON action, bounded fields, a valid shop, whole quantities and the exact 311-column Orders layout. Record server time. A script lock protects concurrent handler writes. If a save cannot be confirmed, inspect history before retrying. |
+| Communications | New orders omit phone and email fields. No contact lookup or external email is enabled. The old email test is inert. IIF generation returns text to the owner without sending anything to QuickBooks. |
+| Legacy bookmarks | The root pages are retired. The replacement pages have no active order transport and remove only named sensitive legacy caches when JavaScript and storage are available. Already hosted copies and browsers must separately receive the update. |
+
+**Saving editor source leaves versioned deployments unchanged.** The manifest defines the intended configuration for future deployments. Keep any future release private until individual sign-in, store and role permissions, retry handling, corrections, delivery counts and warehouse discrepancies have been verified from end to end. Never give staff spreadsheet editor access as a substitute for a role.
 
 ## Source map
 
 | Module | Responsibility |
 | --- | --- |
-| Code.gs | Configuration, categories, products, order history and other GET requests |
-| Web.gs | JSON, headers, token checks, error responses and OPTIONS |
-| Orders.gs | POST routing, order validation, item quantities and submission |
-| Sheets.gs | Sheet access, column layout, item reconstruction and error logging |
-| Delivery.gs | Order and line picking statuses |
-| Notifications.gs | Contact lookup, real office email and the existing email test |
-| QuickBooks.gs | Mapping and IIF text export |
-| OrderChangesPlan.gs | Manual planning tab setup with no automatic trigger |
+| Code.gs | Owner and workbook configuration, private reads, editor check |
+| Web.gs | Google identity, request format and JSON responses |
+| Orders.gs | POST routing, validation, script lock and submission |
+| Sheets.gs | Workbook identity, headers and line items |
+| Delivery.gs | Order and line picking status checks |
+| Notifications.gs | Disabled email test for the old shortcut |
+| QuickBooks.gs | Private single-order IIF text export |
+| OrderChangesPlan.gs | Manual planning supplement |
+| appsscript.json | Private web app settings and explicit spreadsheet and identity scopes |
 
-## Maintaining the original project
+The original server file is in commit `2b7740b`. Phase 1 split it into modules. The repository template omits the actual `__RETAIL_OWNER_EMAIL__` and `__RETAIL_SPREADSHEET_ID__`. Use the verified owner and the ID of the bound spreadsheet in the private project. The script ID is a separate identifier. Never put OAuth credentials in the repository.
 
-The original server file corresponds to `apps_script_full.gs` at commit `2b7740b`. The seven original modules preserve its behavior. The manifest and existing `email_test.gs` stay in Google. The repository templates omit two private values. Preserve the original `CONFIG.officeEmail` in place of `__OFFICE_EMAIL__` and substitute the verified container ID for `__RETAIL_SPREADSHEET_ID__` in the plan function. The script ID and container ID identify different resources.
+Before replacing the project through the Apps Script content API, save all files privately, confirm the parent, owner and unchanged source, and preserve the existing `email_test.gs` shortcut. Read back and compare every saved file. The root clasp example targets a different project in `apps-script/`. Avoid pushing that directory into the original workbook. Keep any rollback private and preserve the restrictions when recovering older logic.
 
-The Apps Script content API replaces a whole project. Back up the entire source, check the parent spreadsheet, compare against the latest revision, retain unrelated files and verify the saved source. Avoid a direct clasp push from this folder or the test project. Saving editor source and publishing a web app are separate steps. To roll back a split, first check for intervening work, then restore the matching pre-split backup.
+## Changes and shortages
 
-Before a pilot, review sharing on the Sheet and restrict access to the order endpoints. The original manifest allows anonymous web app access and the original configuration disables token checks. Also test retries and concurrency with outbound mail isolated. The original submission path can send real email.
+The **Changes and shortages** tab documents the planned behavior. **D20 and E20** show six crossed out and a bold seven at 9:04 AM. The pick remains three. **F26 through H26** show one late unit, three for warehouse stock review and four missing in total.
+
+There is no need to run the installer again. If the tab is missing, the owner can open **OrderChangesPlan.gs**, choose **addOrderChangesPlan**, and run it from the bound editor. It verifies the four planning tabs, locks the document and leaves existing versions untouched.

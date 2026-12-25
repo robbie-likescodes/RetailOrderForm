@@ -2,11 +2,25 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'" />
+  <meta name="referrer" content="no-referrer" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Retail Order Portal</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <main class="home">
+    <section class="home__card">
+      <h1>Private pilot unavailable here</h1>
+      <p>This bookmark has been retired. Open the private link for your role or ask the pilot coordinator for access.</p>
+      <p>No order data is loaded or sent from this page.</p>
+      <p id="storageWarning" hidden>Browser storage is restricted. Older order data may remain on this device.</p>
+    </section>
+  </main>
+  <script src="shared.js?v=private-pilot"></script>
+
+  <!-- Keep the legacy layout inert, including when JavaScript is disabled. -->
+  <template id="legacyLayout">
   <div id="globalBanner" class="banner" hidden></div>
   <section id="homeScreen" class="home">
     <div class="home__card">
@@ -287,8 +301,6 @@
   </main>
 
   <div id="toastContainer" class="toastContainer"></div>
-
-  <script src="shared.js"></script>
-  <script src="app.js"></script>
+  </template>
 </body>
 </html>

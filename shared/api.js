@@ -3,15 +3,24 @@
   // Static copies stay inert, even if opened with an old role link.
   if (document.documentElement.dataset.pilot !== 'local' ||
       location.protocol !== 'http:' || location.hostname !== '127.0.0.1') return;
+  const roles = ['barista', 'driver', 'manager'];
   const role = location.pathname.split('/')[1];
-  if (!['barista', 'driver', 'manager'].includes(role)) return;
+  if (!roles.includes(role)) return;
   const key = 'lake-access-' + role;
-  if (/^#[a-zA-Z0-9_-]{43}$/.test(location.hash)) {
-    sessionStorage.setItem(key, location.hash.slice(1));
-    history.replaceState(null, '', location.pathname);
+  // One role per tab. A new link must never fall back to a previous role key.
+  const fragment = location.hash.slice(1);
+  const explicitLink = location.href.includes('#') || !!location.search;
+  if (explicitLink) history.replaceState(null, '', location.pathname);
+  for (const other of roles) {
+    if (other !== role || explicitLink) sessionStorage.removeItem('lake-access-' + other);
   }
-  const token = sessionStorage.getItem(key) || '';
-  if (!token) return;
+  // A link to the same page with a different fragment does not normally reload.
+  window.addEventListener('hashchange', () => location.reload());
+  const token = explicitLink ? fragment : sessionStorage.getItem(key) || '';
+  if (!/^[a-zA-Z0-9_-]{43}$/.test(token)) return;
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && sessionStorage.getItem(key) !== token) location.reload();
+  });
   document.getElementById('app').textContent = 'Loading orders…';
   const zone = 'America/Anchorage';
   const day = new Intl.DateTimeFormat('sv-SE',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'});
@@ -26,6 +35,9 @@
     }
     const response = await fetch('/api/'+role, {...opts,signal:AbortSignal.timeout(12000)});
     const data=await response.json();
+    // Only retain a link for reload after the server validates it for this role.
+    if (!action && response.ok) sessionStorage.setItem(key, token);
+    if (!action && response.status === 403) sessionStorage.removeItem(key);
     if(!response.ok)throw Object.assign(new Error(data.error||'Request failed.'),{status:response.status});
     return data;
   }
