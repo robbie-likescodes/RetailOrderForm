@@ -2,6 +2,16 @@
 
 Phase 2 keeps access to the Google order handlers limited to the verified owner. Use the original spreadsheet and its bound project. The three staff screens still run locally with fictional orders.
 
+## Project log and handoff
+
+**December 24, 2026 · Anchorage** — Paused after restricting sheet access and saving the Phase 2 source. The old web app still answered its signed-out health check. The owner has not archived it. Resume at **step 2** below, then verify the old link is closed. No new deployment is needed.
+
+Open the workbook in a desktop browser as owner. **Project log** is prepared to appear on the next editable open. If Google withholds the signed-in identity at startup, choose **Retail project → Update project log**, or run **updateProjectLog** from **Extensions → Apps Script → ProjectLog.gs**. Only the configured owner can create or append notes through the script. Anyone with access to the workbook can read them.
+
+At the start of each session read **Next session** and confirm the outstanding item. At the end, add one row for the Alaska date, milestone, changes, verification and next action with its owner. Record what was deployed separately from local tests or saved source. Omit credentials, deployment addresses and personal order data. The banner reads the latest nonblank next action.
+
+An owner can append manually. For a scripted handoff append new rows to the end of `projectLogData_().rows` and preserve earlier rows in their existing order. Use only one method for the same entry. New scripted entries go below manual notes. The installer records the tab ID and applied row count, leaves existing same-named tabs untouched and stops for review after an interrupted write. Confirm the entry is visible before claiming it has reached the sheet.
+
 ## Owner checklist in Chrome
 
 1. In the sheet, choose **Share → General access → Restricted → Done**. Under **People with access**, confirm each person and group is intentional. Anyone with editor rights can change the bound code. If available, under the sharing gear turn off **Editors can change permissions and share**. Check the parent folder for inherited access.
@@ -36,6 +46,7 @@ The original workbook was previously downloadable without signing in. This alone
 | Notifications.gs | Disabled email test for the old shortcut |
 | QuickBooks.gs | Private single-order IIF text export |
 | OrderChangesPlan.gs | Manual planning supplement |
+| ProjectLog.gs | Dated session records, owner-only synchronization and next action |
 | appsscript.json | Private web app settings and explicit spreadsheet and identity scopes |
 
 The original server file is in commit `2b7740b`. Phase 1 split it into modules. The repository template omits the actual `__RETAIL_OWNER_EMAIL__` and `__RETAIL_SPREADSHEET_ID__`. Use the verified owner and the ID of the bound spreadsheet in the private project. The script ID is a separate identifier. Never put OAuth credentials in the repository.

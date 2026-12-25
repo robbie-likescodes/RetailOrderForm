@@ -2,6 +2,8 @@
 
 Phase 2 limits the original **Retail Order Form Database** app to the verified owner. Follow the [owner checklist](docs/original-workbook.md) to review Drive sharing, archive the old web apps and run the read-only Google check. Rehearse the new ordering workflow with fictional data in the [local pilot](pilot/README.md).
 
+See the [project log and handoff](docs/original-workbook.md#project-log-and-handoff) when resuming work on the original workbook.
+
 ## What runs today
 
 | Location | Purpose |
