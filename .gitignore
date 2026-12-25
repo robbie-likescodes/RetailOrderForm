@@ -1,0 +1,13 @@
+# Local Google project bindings, OAuth state and private test backups
+.clasp.json
+.clasprc*.json
+.google-test/
+.env
+.env.*
+credentials*.json
+client_secret*.json
+node_modules/
+__pycache__/
+*.pyc
+*.sqlite*
+*.xlsx

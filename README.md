@@ -1,0 +1,50 @@
+# Retail Order Form
+
+Phase 1 keeps a one-store rehearsal and a private Google test project in one repository. Start with the [local pilot](pilot/README.md) or [prepare Google Sheets and Apps Script](docs/google-test.md).
+
+## What runs today
+
+| Location | Purpose |
+| --- | --- |
+| `barista/` | New orders, review, corrections, acknowledgment and late warnings |
+| `driver/` | Picking, red change highlights, departure, actual delivery and discrepancies |
+| `manager/` | Compare quantities, trace changes, review stock shortages and export CSVs |
+| `shared/` | Role-page client, Anchorage time and common styling |
+| `pilot/` | Loopback Python server, SQLite and the test catalog |
+| `apps-script/` | One Google test project with an explicit list of permitted actions for each role |
+| `integrations/office-email/` | Archived email functions, excluded from the Google test project |
+| `tests/` | Local order, browser and simulated Google service tests |
+
+The original HTML, CSS and JavaScript remain at their original root paths for existing bookmarks. **Those pages still reference the pre-existing Apps Script endpoint.** Use the printed pilot links for experiments. Opening the new role HTML files on static hosting leaves them offline.
+
+The three new pages run together on one computer with `python3 pilot/server.py`. Their event history, corrections, delivery totals and reports use local SQLite. The separate Google backend implements the original catalog, submit, status, history and IIF request formats with test-only access controls. It has no live spreadsheet ID or mail integration. It cannot serve the new role pages yet.
+
+## Google project layout
+
+Only `apps-script/` belongs in the new bound project. The former combined file and older split copies were retired together to avoid duplicate globals. Git retains them at commit `2b7740b`. Do not install the old files alongside these modules.
+
+| File | Responsibility |
+| --- | --- |
+| `Setup.gs` | Verify and bind the private test sheet, then check the catalog |
+| `Access.gs` | Workbook guard, shop scope and signed-in role checks |
+| `Web.gs` | The single GET and POST handlers, response format and write lock |
+| `Catalog.gs` | Active categories and products, product eligibility |
+| `Orders.gs` | Validate submissions and recognize retries carrying a stable client order ID |
+| `Delivery.gs` | Order and line picking status |
+| `Reports.gs` | History and item details |
+| `Sheets.gs` | Sheet reads, column validation and error logging |
+| `QuickBooks.gs` | Owner-only IIF text generation with no connection to accounting |
+
+The Orders layout remains 311 columns. The first item in the existing `items_json` array also carries the requested day when supplied. Status columns track picking only. The next step is an authenticated link between the role pages and the test workbook, including a revision log and final delivery counts. `OrderChanges` and `Deliveries` start empty for that work.
+
+## Verification
+
+Run from this folder. Node 20+ and Python 3.10+ cover the two unit suites. Browser tests additionally use Python Playwright and Chromium.
+
+```sh
+node --test tests/apps-script/*.test.cjs
+python3 -m unittest discover -s tests/pilot -v
+python3 tests/pilot/browser.py
+```
+
+Google tests use an in-memory simulation. They cannot verify Google consent, protected browser sessions, quotas or the hosted project. The [Google setup guide](docs/google-test.md) includes the real catalog check.

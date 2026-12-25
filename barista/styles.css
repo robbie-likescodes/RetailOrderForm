@@ -1,0 +1,101 @@
+.ba {
+  --ba-accent: #175744;
+  --ba-ink: #1c302b;
+  --ba-secondary: #536862;
+  --ba-line: #d8e2da;
+  --ba-panel: #fff;
+  --ba-faint: #edf5ed;
+  --ba-warning: #8c3c1a;
+  color: var(--ba-ink);
+  max-width: 760px;
+  margin: 0 auto;
+  padding-bottom: 20px;
+  font-size: 16px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.ba *, .ba *::before, .ba *::after { box-sizing: border-box; min-width: 0; }
+.ba button, .ba select, .ba input, .ba textarea {
+  font: inherit;
+  color: var(--ba-ink);
+  min-height: 46px;
+  padding: 8px 12px;
+  border: 1px solid var(--ba-line);
+  border-radius: 12px;
+  background: var(--ba-panel);
+  width: 100%;
+}
+.ba button { width: auto; cursor: pointer; font-weight: 650; touch-action: manipulation; }
+.ba button:disabled { opacity: .48; cursor: default; }
+.ba button:not(:disabled):active { transform: translateY(1px); }
+.ba :focus-visible { outline: 3px solid #c47329; outline-offset: 2px; }
+.ba button.ba-primary, .ba button[aria-pressed=true] { background: var(--ba-accent); color: #fff; border-color: var(--ba-accent); }
+.ba button.ba-link { background: transparent; color: var(--ba-accent); border: 0; padding: 3px 0; font-size: 14px; }
+.ba p, .ba h1, .ba h2, .ba h3 { margin: 0; }
+.ba h1 { font-size: clamp(24px, 5vw, 34px); line-height: 1.13; letter-spacing: -.035em; }
+.ba h2 { font-size: 19px; letter-spacing: -.02em; }
+.ba h3 { font-size: 16px; }
+.ba small, .ba .ba-sub { display: block; font-size: 13px; color: var(--ba-secondary); }
+.ba .ba-label { text-transform: uppercase; letter-spacing: .12em; font-size: 11px; font-weight: 750; color: var(--ba-accent); }
+.ba .ba-row { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.ba .ba-grow { flex: 1; }
+.ba .ba-stack { display: grid; gap: 14px; }
+.ba .ba-card { background: var(--ba-panel); border-radius: 17px; border: 1px solid var(--ba-line); overflow: hidden; }
+.ba .ba-pad { padding: 16px; }
+.ba .ba-notice { padding: 12px 14px; border-radius: 12px; font-size: 14px; color: var(--ba-accent); background: var(--ba-faint); }
+.ba .ba-warn { color: var(--ba-warning); background: #fff1dc; }
+.ba .ba-home { padding: 15px 0 6px; display: grid; gap: 16px; }
+.ba .ba-action { width: 100%; display: flex; align-items: center; padding: 21px 16px; gap: 16px; border-radius: 18px; text-align: left; min-height: 118px; }
+.ba .ba-action b { font-size: clamp(18px, 4.5vw, 22px); display: block; line-height: 1.2; margin-bottom: 5px; }
+.ba .ba-action small { font-weight: 450; }
+.ba .ba-primary small { color: #e0eee5; }
+.ba .ba-action svg { flex: none; width: 44px; height: 44px; padding: 10px; border-radius: 50%; background: var(--ba-faint); color: var(--ba-accent); }
+.ba .ba-primary svg { background: #ffffff22; color: #fff; }
+.ba .ba-form { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
+.ba .ba-form label { font-size: 13px; font-weight: 650; }
+.ba .ba-form label:last-child { grid-column: 1 / -1; }
+.ba .ba-form input, .ba .ba-form select { display: block; font-size: 16px; font-weight: 450; margin-top: 5px; }
+.ba .ba-form input[type=date] { padding: 7px; }
+.ba .ba-search { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 42%); gap: 8px; }
+.ba .ba-filters { display: flex; flex-wrap: wrap; gap: 5px; }
+.ba .ba-filters button { font-size: 13px; padding: 5px 10px; min-height: 40px; border-radius: 24px; }
+.ba .ba-item { padding: 14px; display: grid; gap: 7px; }
+.ba .ba-item + .ba-item, .ba .ba-group + .ba-group { border-top: 1px solid var(--ba-line); }
+.ba .ba-item.is-selected { background: #f3f8f3; box-shadow: inset 3px 0 var(--ba-accent); }
+.ba .ba-group { color: var(--ba-accent); background: #e7efe6; padding: 10px 14px; font-weight: bold; font-size: 13px; }
+.ba .ba-name { font-size: 16px; font-weight: 700; display: block; line-height: 1.27; }
+.ba .ba-stepper { display: grid; grid-template-columns: 44px 62px 44px; gap: 4px; flex-shrink: 0; }
+.ba .ba-stepper input { text-align: center; padding: 0 3px; appearance: textfield; font-weight: 700; }
+.ba .ba-stepper input::-webkit-inner-spin-button { appearance: none; }
+.ba .ba-stepper button { font-size: 21px; font-weight: 500; padding: 0; color: var(--ba-accent); }
+.ba .ba-stepper button:last-child { background: var(--ba-accent); color: white; border-color: var(--ba-accent); }
+.ba .ba-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ba .ba-controls select { flex: 1; padding: 5px; max-width: 108px; }
+.ba .ba-remove { color: #96391f; font-size: 13px; padding: 6px 8px; }
+.ba .ba-error { color: var(--ba-warning); font-size: 14px; }
+.ba .ba-error:empty { display: none; }
+.ba .ba-delta { font-weight: 650; color: var(--ba-accent); font-size: 14px; }
+.ba .ba-changes { padding: 0; margin: 8px 0 0; list-style: none; font-size: 14px; }
+.ba .ba-changes li { padding: 5px 0; }
+.ba del { color: #953b22; }
+.ba .ba-dock { position: sticky; bottom: 6px; z-index: 4; background: white; border: 1px solid var(--ba-line); border-radius: 16px; padding: 12px; box-shadow: 0 4px 24px #1d37281c; }
+.ba .ba-dock button { flex-shrink: 0; }
+.ba .ba-dock .ba-error { margin-bottom: 7px; }
+.ba .ba-dock .ba-row { gap: 6px; }
+.ba .ba-pagination { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.ba .ba-pagination small { text-align: center; }
+@supports (bottom: max(0px, 1px)) { .ba .ba-dock { bottom: max(6px, env(safe-area-inset-bottom)); } }
+@media (max-width: 365px) {
+  .ba .ba-form { grid-template-columns: 1fr; }
+  .ba .ba-item { padding: 11px; }
+  .ba .ba-dock .ba-row { flex-wrap: wrap; }
+}
+.ba .ba-stack { grid-template-columns: minmax(0,1fr); }
+.ba summary { cursor: pointer; }
+.ba input[type=checkbox] { width: 22px; height: 22px; min-height: 22px; flex-shrink: 0; }
+.ba [data-product] { scroll-margin-bottom: 120px; }
+.ba .ba-row .ba-link { flex-shrink: 0; }
+.ba .ba-stepper button:disabled { color: #627067; background: #e6ece8; border-color: #e6ece8; }
+.ba .ba-stepper input:invalid { outline: 2px solid #ae4723; }
+.ba .ba-dock.ba-after-warning { position: static; }

@@ -1,0 +1,7 @@
+{
+  "scriptId": "PASTE_TEST_SCRIPT_ID_HERE",
+  "rootDir": "apps-script",
+  "scriptExtensions": [".gs"],
+  "htmlExtensions": [".html"],
+  "jsonExtensions": [".json"]
+}
