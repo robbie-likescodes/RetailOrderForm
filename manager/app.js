@@ -73,6 +73,7 @@ function managerReportTools() {
   if (!window.Portal) return;
   const {el,esc,time,day}=Portal, T=managerReportTools();
   const $=id=>document.getElementById(id);
+  const orderLabel=Portal.orderLabel || (id=>id);
   const metrics={qty:'Ordered',picked:'Picked',delivered:'Delivered'};
   const sections=['Compare','Discrepancies','Par review'];
   const rates={sum:'Total',order:'Per order',week:'Per week'};
@@ -89,12 +90,8 @@ function managerReportTools() {
   const paths={
     prev:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',down:'M5 9l7 7 7-7',close:'M6 6l12 12M6 18L18 6',
     search:'M19 19l-4.5-4.5M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0',
-    clock:'M5 7a8 8 0 1 1-1 8M4 3v5h5M12 8v4l3 2',
-    shop:'M4 10v10h16V10M3 10l2-6h14l2 6c0 3-4 4-6 1-1 3-5 3-6 0-2 3-6 2-6-1M10 20v-6h4v6',
     check:'M4 12l5 5L20 6',info:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5M12 7.7v.3',
-    calendar:'M4 5h16v15H4zM8 3v4M16 3v4M4 10h16',
-    export:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',refresh:'M20 9a8 8 0 1 0-.7 8M20 4v6h-6',
-    book:'M4 5h16v14H4zM4 10h16m-10 0v9'
+    refresh:'M20 9a8 8 0 1 0-.7 8M20 4v6h-6',
   };
   const icon=k=>`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[k]}"/></svg>`;
   const btn=(attr,label,cls='')=>`<button type="button" class="${cls}" ${attr}>${label}</button>`;
@@ -127,7 +124,7 @@ function managerReportTools() {
     <div id="mg-controls" hidden></div>
     <div id="mg-body" aria-busy="true"><p role="status">Loading orders…</p></div>
     <div id="mg-foot" hidden>
-      <div class="mg-downloads"><b>${icon('export')} Export CSV</b>
+      <div class="mg-downloads"><b>Export CSV</b>
       ${btn('id="export-current"','Line totals')}${btn('id="export-changes"','Change log')}</div>
       <p class="mg-muted">Exports use the selected dates, shops and products. Line totals count each item once. The change log includes its history.</p>
     </div>
@@ -262,21 +259,21 @@ function managerReportTools() {
   function controls(){
     const {p,title}=model;
     const regular=!['custom','All dates'].includes(range);
-    const shopText=shops.length===1?shops[0]:shops.length===index.activeShops.length?'All '+shops.length+' shops':shops.length===2?shops.join(' & '):shops.length+' shops';
-    const info=sample?'Five-shop sample':Portal.managerExample?'My test orders':data.shop||'Pilot orders';
+    const shopText=shops.length===1?shops[0]:shops.length===index.activeShops.length?'All '+shops.length+' stores':shops.length===2?shops.join(' & '):shops.length+' stores';
+    const info=sample?'Five-shop sample':'My test orders';
     $('mg-source').innerHTML=Portal.managerExample?
-      btn('data-act="source" aria-label="Order source, '+esc(info)+'"',(sample?'<span class="mg-wide">Five-shop sample</span><span class="mg-short">Sample</span>':esc(info))+icon('down'),'mg-badge'):`<span class="mg-badge">${esc(info)}</span>`;
+      btn('data-act="source" aria-label="Order source, '+esc(info)+'"',(sample?'<span class="mg-wide">Five-shop sample</span><span class="mg-short">Sample</span>':esc(info))+icon('down'),'mg-badge'):'';
     $('mg-controls').innerHTML=`<div class="mg-period">
       ${segmented('range',rangeOptions,range,'Requested date range')}
       <div class="mg-step">
         ${regular?btn('data-step="-1" aria-label="Previous '+range+'" '+(sample&&p.from<=index.start?'disabled':''),icon('prev'),'mg-icon'):''}
-        ${btn('data-act="dates"',icon('calendar')+'<span>'+labelPeriod(p)+'</span>'+icon('down'),'mg-calendar')}
+        ${btn('data-act="dates"','<span>'+labelPeriod(p)+'</span>'+icon('down'),'mg-calendar')}
         ${regular?btn('data-step="1" aria-label="Next '+range+'" '+(T.move(range,p.from,1)>day()?'disabled':''),icon('next'),'mg-icon'):''}
       </div>
     </div>
     <div class="mg-filters">
-      ${btn('data-act="find" aria-label="Find a category or product, '+esc(title)+'"',icon('search')+'<span>'+esc(title)+'</span>'+icon('down'),'mg-field')}
-      ${btn('data-act="shops" aria-label="Select stores, '+esc(shopText)+'"',icon('shop')+'<span>'+esc(shopText)+'</span>'+icon('down'),'mg-field')}
+      ${btn('data-act="find" aria-label="Find a category or product, '+esc(title)+'"','<span>'+esc(title)+'</span>'+icon('down'),'mg-field')}
+      ${btn('data-act="shops" aria-haspopup="dialog" aria-label="Select stores, '+esc(shopText)+'"','<span>'+esc(shopText)+'</span>'+icon('down'),'mg-field')}
       ${mode===0&&!category?segmented('metric',metrics,metric,'Quantity stage'):mode!==0&&mixed()?measureButton():''}
     </div>
     ${item?`<div class="mg-trail">${btn('data-roll="'+esc(T.key(index.products.get(item)))+'"',icon('prev')+esc(category),'mg-link')}<span>${esc(unit(index.products.get(item)))} · #${esc(item)}</span></div>`:''}
@@ -376,10 +373,21 @@ function managerReportTools() {
       ${shops.length>1?' A dash means no orders.':''}${ordering==='gap'?' Gap is the highest shop total minus the lowest.':''}
       ${model.gaps.length?'<span class="mg-dot"></span> Needs review.':''}</div></section>`;
   }
+  function emptyOrders(){
+    const hasOrders=data.orders.length>0;
+    const otherStores=shops.length<index.activeShops.length &&
+      data.orders.some(o=>o.date>=model.p.from && o.date<=model.p.to);
+    const message=!hasOrders?'Submitted orders will appear here.':
+      otherStores?'Other stores have orders for these dates.':
+      sample?'The five-shop sample covers '+span(index.start,index.end)+'.':
+      range==='All dates'?'Choose another store to see its orders.':'Try a different date range.';
+    return `<div class="mg-card mg-empty"><h2>${!hasOrders?'No orders yet':otherStores||range==='All dates'?'No orders for this selection':'No orders in this period'}</h2>
+      <p>${message}</p>
+      ${hasOrders&&(otherStores||range==='All dates')?btn('data-act="show-all-stores"','Show all stores','mg-primary'):
+        hasOrders?btn('data-range="All dates"','Show all dates','mg-primary'):''}
+      ${Portal.managerExample&&!sample?btn('data-source="sample"','Try five sample shops','mg-link'):''}</div>`;
+  }
   function compare(){
-    if(!model.orders.length) return `<div class="mg-card mg-empty"><h2>No orders in this period</h2>
-      <p>${sample?'The five-shop sample covers '+span(index.start,index.end)+'.':'Create a test order in Barista and return here to review it.'}</p>
-      ${data.orders.length&&range!=='All dates'?btn('data-range="All dates"','Show all dates','mg-primary'):''}${Portal.managerExample&&!sample?btn('data-source="sample"','Try five sample shops','mg-link'):''}</div>`;
     if(!category && !item) return matrix(true)+matrix(false);
     return headline()+(model.groups.length?matrix(false):'<p class="mg-empty">No matching lines in the submitted orders.</p>');
   }
@@ -397,15 +405,15 @@ function managerReportTools() {
   const close=()=>$('mg-dialog').close();
   function showSource() {
     openPanel('source','Choose orders',`<p class="mg-muted">Both views use fictional data. Your practice orders stay separate.</p>
-      ${[['sample','Five-shop sample','Compare all five shops across three calendar years.'],['practice','My test orders','Review the pilot orders you created in this tab.']].map(([k,n,descr])=>
+      ${[['sample','Five-shop sample','Compare all five shops across three calendar years.'],['practice','My test orders','Review orders you created in this tab.']].map(([k,n,descr])=>
         btn('data-source="'+k+'"','<span><b>'+n+'</b><small>'+descr+'</small></span>'+icon((k==='sample')===sample?'check':'next'),'mg-option')).join('')}`);
   }
   function showShops() {
     if(index.activeShops.length===1) {
-      openPanel('shops','Shops',`<p>Only ${esc(index.activeShops[0])} participates in this pilot.</p>
+      openPanel('shops','Stores',`<p>Showing orders for ${esc(index.activeShops[0])}.</p>
         ${Portal.managerExample?btn('data-source="sample"','Try the five-shop sample','mg-primary'):''}`);return;
     }
-    openPanel('shops','Compare shops',`<div class="mg-between">${btn('data-act="all-shops"','Select all','mg-link')}
+    openPanel('shops','Select stores',`<div class="mg-between">${btn('data-act="all-shops"','Select all','mg-link')}
       ${btn('data-act="clear-shops"','Clear','mg-link')}</div>
       <div id="mg-shop-list">${index.activeShops.map(s=>`<label><input type="checkbox" value="${esc(s)}" ${shops.includes(s)?'checked':''}>${esc(s)}</label>`).join('')}</div>
       <div class="mg-apply">${btn('id="mg-apply" data-act="apply-shops"','Compare','mg-primary')}</div>`);
@@ -415,7 +423,7 @@ function managerReportTools() {
   function shopCount(){
     const count=checked().length;
     $('mg-apply').disabled=!count;
-    $('mg-apply').textContent=count===0?'Select at least one shop':count===1?'View '+checked()[0]:'Compare '+plural(count,'shop');
+    $('mg-apply').textContent=count===0?'Select at least one store':count===1?'View '+checked()[0]:'Compare '+plural(count,'store');
   }
   function showDates(kind=range){
     const p=model.p;
@@ -635,7 +643,7 @@ function managerReportTools() {
       <small>${esc(subtitle(group.item))} · Anchorage time</small></div>` + rows.slice((dialogPage-1)*6,dialogPage*6).map(({order,line,...rest}) =>
       `<article class="mg-record">
         <h3>${esc(order.shop)} · ${esc(order.date)} · Rev ${order.revision}</h3>
-        <small>${esc(order.id)}</small>
+        <small>${esc(orderLabel(order.id))}</small>
         <p>Placed by ${esc(order.staff)} · ${stamp(order.createdAt)}</p>
         ${order.notes ? '<p class="mg-note">'+esc(order.notes)+'</p>' : ''}
         <div class="mg-facts"><span>Original <b>${fmt(line.original)}</b></span>${facts(line)}</div>
@@ -663,7 +671,7 @@ function managerReportTools() {
     const local=new Intl.DateTimeFormat('en-US',{timeZone:'America/Anchorage',dateStyle:'medium',timeStyle:'long'});
     const relevant=new Map();
     for(const g of model.groups)for(const {order:o,line:l} of g.rows){
-      const base=[o.id,o.shop,o.date,l.id,l.name,l.category,l.unit];
+      const base=[orderLabel(o.id),o.shop,o.date,l.id,l.name,l.category,l.unit];
       if(!history)rows.push(base.concat([o.revision,l.original,l.qty,l.picked,l.delivered,l.finalShort,l.overDelivered,l.stockShort,l.lateQty,l.reason,l.deliveryGap,l.deliveryReason,l.addedAt,l.changedAt,o.departedAt,l.deliveredAt,o.completedAt]));
       if(!relevant.has(o.id))relevant.set(o.id,{o,items:new Map()});
       relevant.get(o.id).items.set(l.id,base);
@@ -672,7 +680,7 @@ function managerReportTools() {
       const each=e.changes.length?e.changes:[{id:e.productId,from:e.from,to:e.to}];
       for(const c of each){
         if(c.id&&!items.has(c.id))continue;
-        const base=c.id?items.get(c.id):[o.id,o.shop,o.date,'','','',''];
+        const base=c.id?items.get(c.id):[orderLabel(o.id),o.shop,o.date,'','','',''];
         rows.push(base.concat([e.revision,e.version,e.type,local.format(new Date(e.at)),e.at,e.actor,c.from,c.to,e.late?'Yes':'No',e.reason]));
       }
     }
@@ -696,7 +704,7 @@ function managerReportTools() {
       const n=i===1?model.gaps.length:i===2?model.par.length:0;
       b.querySelector('span').textContent=n?fmt(n):'';
     });
-    $('mg-body').innerHTML=[compare,discrepancies,parReview][mode]();
+    $('mg-body').innerHTML=model.orders.length?[compare,discrepancies,parReview][mode]():emptyOrders();
     $('mg-foot').hidden=!model.rows.length;
   }
   function render(){
@@ -794,14 +802,16 @@ function managerReportTools() {
     if(a==='about')return about();
     if(a==='measure')return quantityPanel();
     if(a==='more'){page++;draw();return;}
-    if(a==='source')return showSource();
-    if(d.source){close();return useSource(d.source==='sample');}
+    if(a==='source'&&Portal.managerExample)return showSource();
+    if(d.source&&Portal.managerExample){close();return useSource(d.source==='sample');}
     if(a==='find')return showFinder();
     if(a==='shops')return showShops();
     if(a==='clear-shops'||a==='all-shops'){
       $('mg-shop-list').querySelectorAll('input').forEach(i=>{i.checked=a==='all-shops';});return shopCount();
     }
-    if(a==='apply-shops'){
+    if(a==='show-all-stores'){
+      shops=index.activeShops.slice();
+    } else if(a==='apply-shops'){
       if(!checked().length)return;
       shops=checked();
       if(shops.length<2&&sort==='gap')sort='volume';
@@ -827,7 +837,7 @@ function managerReportTools() {
     if(activeKey){
       const next=[...el.querySelectorAll('[data-'+activeKey+']')].find(x=>x.dataset[activeKey]===d[activeKey]);
       if(next&&!next.disabled)next.focus({preventScroll:true});
-    }else if(a==='apply-shops')el.querySelector('[data-act="shops"]').focus({preventScroll:true});
+    }else if(a==='apply-shops'||a==='show-all-stores')el.querySelector('[data-act="shops"]').focus({preventScroll:true});
   });
   refresh();
 })();

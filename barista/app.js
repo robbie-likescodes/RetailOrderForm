@@ -78,7 +78,7 @@
     if (stale.size) return 'Check the marked items before saving this draft.';
     if (syncError) return syncError;
     if (draft.unsynced || draft.attempt) return 'Saving for morning…';
-    if (draft.draftVersion) return Portal.temporary ? 'Practice draft saved until reload.' : 'Saved for the morning shift.';
+    if (draft.draftVersion) return Portal.temporary ? 'Draft saved until reload.' : 'Saved for the morning shift.';
     return 'Add items for the morning shift. Nothing sends automatically.';
   }
   function updateStatus() {
@@ -199,7 +199,7 @@
   }
   function header(title, home = true) {
     return `<div class="ba-header"><div class="ba-grow">${home ? label(data.shop) : ''}
-      <h1 tabindex="-1">${esc(title)}</h1></div>${home ? button('home',icon('M3 11l9-8 9 8 M6 10v10h12V10') + ' Home','ba-link','homeBtn') : ''}</div>`;
+      <h1 tabindex="-1">${esc(title)}</h1></div>${home ? button('home','Home','ba-link','homeBtn') : ''}</div>`;
   }
   const warn = text => text ? `<div role="alert" class="ba-notice ba-warn">${esc(text)}</div>` : '';
   function icon(path) {
@@ -225,9 +225,9 @@
     const o = latest(), stored = morningCopy();
     const previous = o && get('revision.' + o.id);
     const existing = o && !o.completedAt && o.date === Portal.day();
-    const action = (op, title, desc, path, primary, id) =>
+    const action = (op, title, desc, primary, id) =>
       `<button type="button" class="ba-action ${primary ? 'ba-primary' : ''}" data-op="${op}" id="${id}">
-        <span class="ba-symbol">${icon(path)}</span><span><b>${esc(title)}</b><small>${esc(desc)}</small></span>
+        <span><b>${esc(title)}</b><small>${esc(desc)}</small></span>
         <span class="ba-arrow" aria-hidden="true"></span></button>`;
     const draftCount = stored && Object.values(stored.qty).filter(n=>n>0).length;
     const title = stored ? (stored.draftVersion ? 'Resume morning draft' : 'Resume draft') :
@@ -235,14 +235,14 @@
     const create = action('new', title, stored ?
       itemCount(draftCount) + (stored.unsynced || stored.attempt ? ' · Save unconfirmed' : ' · Unsent') :
       closed() ? 'For ' + dateShort(nextDay()) : deliveryTitle+' · Due by 7 AM',
-      'M12 5v14 M5 12h14', closed() || !existing || !!stored, 'newOrder');
+      closed() || !existing || !!stored, 'newOrder');
     const correct = o?.completedAt ? '' : action('correct', previous ? 'Resume corrections' : 'Edit last order',
       previous ? 'Review unsent changes' : o ? 'Change quantities or add items' : 'Available after your first order',
-      'M14 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6 M10 14l1-4 7-7 3 3-7 7z', existing && !stored && !closed(),'correctOrder');
+      existing && !stored && !closed(),'correctOrder');
     const summary = o ? `<div class="ba-card ba-pad ba-home-summary">
       <div class="ba-order-heading"><h2>${existing ? 'Today’s order' : 'Last order'}</h2>${status(o)}</div>
       <div class="ba-summary-meta">${esc(dateShort(o.date))} · ${itemCount(o.lines.filter(l=>l.qty>0).length)} · ${esc(o.staff)}</div>
-      ${button('status','View order status' + icon('M9 5l7 7-7 7'),'ba-link')}</div>` : '';
+      ${button('status','View order status','ba-link')}</div>` : '';
     paint(`<section class="ba-home">
       <div class="ba-home-intro">
         <div>${header(data.shop, false)}<p class="ba-sub">${esc(dateText(Portal.day()))}</p></div>
@@ -272,7 +272,7 @@
     return `<div class="ba-card ba-pad ba-order-card">
       <div class="ba-order-heading">${status(o)}<small>Revision ${o.revision}</small></div>
       <div><b>${esc(dateText(o.date))}</b><small>Delivery</small></div>
-      <div><small>${esc(o.staff)} · Sent ${esc(time(o.createdAt))}</small><div class="ba-order-id">${esc(o.id)}</div></div>
+      <div><small>${esc(o.staff)} · Sent ${esc(time(o.createdAt))}</small><div class="ba-order-id">${esc(Portal.orderLabel?.(o.id) ?? o.id)}</div></div>
       ${o.notes ? `<p class="ba-notes">${esc(o.notes)}</p>` : ''}
       ${seen ? `<p class="ba-delta">${esc(seen)}</p>` : ''}
     </div>`;
@@ -420,7 +420,7 @@
       `<div class="ba-again-row" data-short="${esc(line.id)}">${reorderRow(line)}</div>`);
     const extra = rows.length - 2;
     return `<section class="ba-reorder" aria-labelledby="againHeading">
-      <div class="ba-again-heading"><h2 id="againHeading">${icon('M3 11a9 9 0 1 1 3 7M3 4v7h7')}Request again</h2>
+      <div class="ba-again-heading"><h2 id="againHeading">Request again</h2>
         <small>${esc(dateShort(latest().date))}</small></div>
       ${rows.slice(0,2).join('')}
       ${extra > 0 ? `<details><summary><span>${extra} more ${extra===1?'item':'items'} from last time</span></summary>${rows.slice(2).join('')}</details>` : ''}
@@ -468,7 +468,7 @@
       `<div class="ba-again-row" data-new="${esc(p.id)}">${newItemRow(p)}</div>`);
     const extra = rows.length - 2;
     return `<section class="ba-new-items" aria-labelledby="newItemsHeading">
-      <div class="ba-again-heading"><h2 id="newItemsHeading">${icon('M10 3l2.4 6.6L19 12l-6.6 2.4L10 21l-2.4-6.6L1 12l6.6-2.4L10 3M19 2v6m-3-3h6')}New items</h2></div>
+      <div class="ba-again-heading"><h2 id="newItemsHeading">New items</h2></div>
       ${rows.slice(0,2).join('')}
       ${extra > 0 ? `<details><summary><span>${extra} more new ${extra===1?'item':'items'}</span></summary>${rows.slice(2).join('')}</details>` : ''}
     </section>`;

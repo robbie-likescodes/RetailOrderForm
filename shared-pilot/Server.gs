@@ -8,7 +8,7 @@ function sharedIdentity_(props) {
   const user = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
   pilotRequire_(user && /^[^@\s]+@[^@\s]+$/.test(user), 'Sign in with your approved Google account.', 403);
   const list = JSON.parse(props.getProperty('lake.staff.v1') || '[]');
-  pilotRequire_(Array.isArray(list) && list.length <= 20, 'Review test access settings.', 403);
+  pilotRequire_(Array.isArray(list) && list.length <= 20, 'Review account access settings.', 403);
   const labels = new Set(), accounts = new Set();
   for (const entry of list) {
     pilotRequire_(entry && typeof entry.email === 'string' &&
@@ -16,19 +16,19 @@ function sharedIdentity_(props) {
       typeof entry.name === 'string' && entry.name.trim() === entry.name && /^[\p{L}\p{N} ._'-]{1,60}$/u.test(entry.name) &&
       Array.isArray(entry.roles) && entry.roles.length > 0 &&
       new Set(entry.roles).size === entry.roles.length && entry.roles.every(r => SHARED_ROLES_.includes(r)),
-      'Review test access settings.', 403);
-    pilotRequire_(!accounts.has(entry.email) && !labels.has(entry.name.toLowerCase()), 'Review duplicate test staff.', 403);
+      'Review account access settings.', 403);
+    pilotRequire_(!accounts.has(entry.email) && !labels.has(entry.name.toLowerCase()), 'Review duplicate staff entries.', 403);
     accounts.add(entry.email);
     labels.add(entry.name.toLowerCase());
   }
   const entry = list.find(e => e.email === user);
-  pilotRequire_(entry, 'This Google account is not approved for the Lake Otis test.', 403);
+  pilotRequire_(entry, 'This Google account does not have access.', 403);
   return {email:user, name:entry.name, roles:entry.roles};
 }
 
 function sharedFailure_(err) {
   const status = [400,403,404,409,503,507].includes(err.status) ? err.status : 500;
-  return {ok:false,status,error:status === 500 ? 'Test service could not confirm the request. Try again.' : err.message};
+  return {ok:false,status,error:status === 500 ? 'Could not confirm the request. Please try again.' : err.message};
 }
 
 function adminIdentity_() {
@@ -47,6 +47,7 @@ function sharedAdmin(action,payload) {
     try {
       pilotRequire_(editor === adminIdentity_(),'Account changed. Reopen Admin.',403);
       const data = adminCatalog_(PropertiesService.getScriptProperties(), SHARED_TEST_PRODUCTS_, action, payload);
+      if (typeof PILOT_SHOPS_ !== 'undefined') data.shops = PILOT_SHOPS_;
       return {ok:true,data};
     } finally { lock.releaseLock(); }
   } catch(err) {

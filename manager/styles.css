@@ -25,6 +25,7 @@ body:has(.mg-shell) .pilot-inner {max-width:1040px}
 .mg-hd,.mg-actions,.mg-between,.mg-chart-hd,.mg-section-hd,.mg-dialog-hd,.mg-par header,.mg-source,.mg-end,.mg-downloads,.mg-units,.mg-trail {display:flex;align-items:center;gap:8px 12px;justify-content:space-between;flex-wrap:wrap}
 .mg-hd {gap:0 6px}
 .mg-actions {gap:4px;margin-right:-6px}
+#mg-source:empty {display:none}
 .mg-shell .mg-badge {display:inline-flex;align-items:center;gap:4px;color:#794607;background:#fff1da;font-size:13px;font-weight:620;border:none;border-radius:24px;padding:7px 12px}
 .mg-badge svg {width:15px}
 .mg-tabs {display:flex;gap:22px;margin:6px 0 16px;border-bottom:1px solid #d6dfd9}
@@ -48,7 +49,8 @@ body:has(.mg-shell) .pilot-inner {max-width:1040px}
 .mg-step .mg-calendar {border:none;background:none;font-size:16px;font-weight:680;letter-spacing:-.02em;flex:1;padding:4px}
 .mg-calendar svg:last-child,.mg-field svg:last-child {width:16px;color:var(--muted)}
 .mg-filters .mg-field {text-align:left;justify-content:flex-start;padding:9px 13px;font-size:15px}
-.mg-field span {flex:1}
+.mg-field span {flex:1;text-wrap:balance}
+.mg-filters .mg-field {height:100%}
 .mg-trail,.mg-units {justify-content:flex-start;gap:5px;font-size:13px;color:var(--muted);margin:-5px 0 -7px}
 .mg-trail .mg-link {padding-left:0;gap:3px}
 .mg-units>span {margin-right:5px}
@@ -108,6 +110,7 @@ body:has(.mg-shell) .pilot-inner {max-width:1040px}
 .mg-shell .mg-pending {font-size:13px;color:#85511c}
 .mg-none {color:var(--muted)}
 .mg-caption {padding:13px 18px}
+.mg-card.mg-empty p {color:var(--muted);max-width:34ch;text-wrap:balance}
 .mg-empty {text-align:center;padding:28px 14px;display:grid;justify-items:center;gap:12px}
 .mg-shell .mg-end {display:flex;align-items:center;margin-top:10px}
 .mg-downloads {justify-content:flex-start;gap:8px;margin:18px 0 8px}
@@ -219,7 +222,6 @@ html:has(.mg-dialog[open]) {overflow:hidden}
  .mg-step .mg-calendar {font-size:15px}
  #mg-controls {gap:8px}
  .mg-filters .mg-field {padding:8px 9px;font-size:14px;gap:5px}
- .mg-field svg:first-child {width:17px}
  .mg-field svg:last-child {width:14px}
  #mg-body {margin-top:11px;gap:14px}
  .mg-shell .mg-card,.mg-shell .mg-list {padding:15px;border-radius:18px}
@@ -267,7 +269,6 @@ html:has(.mg-dialog[open]) {overflow:hidden}
  .mg-shell .mg-badge {font-size:11px;padding:5px}
  .mg-tabs button {font-size:12px;gap:3px}
  .mg-shell .mg-seg button {font-size:12px;letter-spacing:-.025em}
- .mg-field svg:last-child {display:none}
  .mg-shell .mg-card {padding:12px}
  .mg-summary {padding:11px 8px;gap:5px}
  .mg-summary>div+div {padding-left:6px}

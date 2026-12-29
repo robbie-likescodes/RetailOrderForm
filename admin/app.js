@@ -2,28 +2,13 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const esc = v => String(v ?? '').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-  const icons = {
-    search:'M20 20l-5-5 M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0',
-    filter:'M3 7h4m4 0h10M3 17h10m4 0h4 M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
-    refresh:'M20 11a8 8 0 1 0-2 6M20 5v6h-6',
-    close:'M6 6l12 12 M18 6L6 18', down:'M6 9l6 6 6-6', plus:'M12 5v14 M5 12h14',
-    syrup:'M10 3h4v5c0 2 3 2 3 5v7q0 1-1 1H8q-1 0-1-1v-7c0-3 3-3 3-5zM10 6h4M7 13h10M7 18h10',
-    powder:'M6 3h12l-1 5 2 12q0 1-1 1H6q-1 0-1-1L7 8z M7 7h10M7 17h10 M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
-    cold:'M7 3h9v3l3 5v10H5V11l2-5z M7 6h9M5 11h14M15 11l-3-5m3 5v10M8 15h4',
-    cup:'M5 8h14l-2 13H7zM4 8h16l-1-3H5z M7 5V3h10v2 M6 12h12M7 17h10',
-    box:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10M8 5l9 4v4'
-  };
-  const icon = k => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[k]+'"/></svg>';
-  for (const span of document.querySelectorAll('[data-icon]')) span.innerHTML=icon(span.dataset.icon);
   const units = ['bottle','bag','each','box','case','pack','jug','roll','sheet','container','pound','gallon','1 Liter','750mL','unit'];
   const norm = v => v.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
   const option = (v,label=v) => '<option value="'+esc(v)+'">'+esc(label)+'</option>';
   const details = p => [...new Set([p.brand,p.unit,p.pack].filter(x=>x && !p.name.toLowerCase().includes(x.toLowerCase())))].join(' · ');
   const label = p => {
-    const kind=/syrup|lotus|coloring|beverage/i.test(p.category)?'syrup':/powder|coffee|chai|tea|ghirardelli/i.test(p.category)?'powder':
-      /dairy|milk|cold/i.test(p.category)?'cold':/cups|lids/i.test(p.category)?'cup':'box';
     const meta=[p.category,details(p)].filter(Boolean).join(' · ');
-    return '<span class="symbol '+kind+'">'+icon(kind)+'</span><span class="copy"><span class="name">'+esc(p.name)+
+    return '<span class="copy"><span class="name">'+esc(p.name)+
       (p.active && p.newSince ? '<span class="new">New</span>' : '')+'</span><span class="meta">'+esc(meta)+'</span>'+
       (!p.active ? '<span class="reason">'+esc(p.reason)+'</span>' : '')+'</span>';
   };
@@ -51,24 +36,31 @@
   }
   function render(reset=true) {
     if (reset) limit=pageSize;
-    const query=$('query').value.trim(), cat=$('category').value;
+    const query=$('query').value.trim(), cat=$('category').value, store=$('store').value;
+    $('store').classList.toggle('chosen',!!store);
+    $('filters').hidden=!!store;
+    $('storeHint').hidden=!store;
     $('clear').hidden=!query;
-    $('filterLabel').textContent=cat||'Category';
-    $('category').parentElement.classList.toggle('chosen',!!cat);
+    $('category').classList.toggle('chosen',!!cat);
     for (const b of $('filters').querySelectorAll('button')) b.setAttribute('aria-pressed',String(b.dataset.filter===filter));
     const words=query.split(/\s+/).map(norm).filter(Boolean);
-    const rows=all.filter(p=>(!cat||cat===p.category) && (filter==='all'||(filter==='active')===p.active) &&
+    // A store selection previews Barista visibility. Availability changes
+    // still apply to the shared catalog and never carry a store parameter.
+    const visible=p=>store ? (!Array.isArray(p.shops)||p.shops.includes(store)) && (p.active||words.length>0)
+      : filter==='all'||(filter==='active')===p.active;
+    const rows=all.filter(p=>(!cat||cat===p.category) && visible(p) &&
       words.every(w=>p.search.includes(w)));
     if (highlighted) rows.sort((a,b)=>Number(b.id===highlighted)-Number(a.id===highlighted));
-    $('total').textContent=rows.length+' product'+(rows.length===1?'':'s');
+    $('total').textContent=(store?store+' · ':'')+rows.length+' product'+(rows.length===1?'':'s');
     $('list').innerHTML=rows.slice(0,limit).map(p=>
       '<div class="item'+(p.active?'':' inactive')+(highlighted===p.id?' highlight':'')+'" data-id="'+esc(p.id)+'">'+
       '<button class="label" type="button" aria-label="Edit '+esc(p.name)+' · '+esc(details(p))+'">'+label(p)+'</button>'+
       '<button class="toggle" type="button" role="switch" aria-checked="'+p.active+'" aria-label="'+esc(p.name)+' active" title="'+
       (p.active?'Deactivate':'Reactivate')+'"></button></div>').join('');
     $('empty').hidden=rows.length>0;
-    $('reset').hidden=!(cat||query||filter!=='all');
-    $('emptyText').textContent=filter==='inactive' && !query && !cat ? 'All products are active.' : 'Try another name or category.';
+    $('reset').hidden=!(cat||query||filter!=='all'||store);
+    $('emptyText').textContent=store && !query && !cat ? 'No active products. Search by name to find inactive items.' :
+      !store && filter==='inactive' && !query && !cat ? 'All products are active.' : 'Try another name or category.';
     $('more').hidden=limit>=rows.length;
     $('more').textContent='Show '+Math.min(pageSize,Math.max(0,rows.length-limit))+' more';
   }
@@ -79,21 +71,28 @@
   }
   $('query').oninput=filterChanged;
   $('category').onchange=filterChanged;
+  $('store').onchange=filterChanged;
   $('filters').onclick=e=>{const tab=e.target.closest('[data-filter]');if(tab){filter=tab.dataset.filter;filterChanged();}};
   $('clear').onclick=()=>{$('query').value='';filterChanged();$('query').focus();};
   function resetFilters(){filter='all';$('query').value='';$('category').value='';}
-  $('reset').onclick=()=>{resetFilters();filterChanged();};
+  $('reset').onclick=()=>{resetFilters();$('store').value='';filterChanged();};
   $('more').onclick=e=>{
     const index=limit;limit+=pageSize;render(false);
     if (!e.detail) $('list').children[index]?.querySelector('button').focus();
   };
   function receive(snapshot) {
-    const category=$('category').value;
+    const category=$('category').value, store=$('store').value;
+    const shops=Array.isArray(snapshot.shops)?snapshot.shops:[];
+    $('store').innerHTML=option('','All stores')+shops.map(shop=>option(shop)).join('');
+    $('store').hidden=shops.length<2;
+    $('storeNote').hidden=$('store').hidden;
+    $('scope').hidden=$('store').hidden;
+    $('store').value=shops.length>1 && shops.includes(store)?store:'';
     all=snapshot.products.map(p=>({...p,search:norm([p.name,p.brand,p.category,p.variant,p.unit,p.pack,p.reason].join(' '))}))
       .sort((a,b)=>Number(!!b.newSince)-Number(!!a.newSince)||a.name.localeCompare(b.name,'en',{numeric:true,sensitivity:'base'}));
     groups=snapshot.categories.slice().sort((a,b)=>a.localeCompare(b));
     const options=groups.map(g=>option(g)).join('');
-    $('category').innerHTML=option('','All categories')+options;
+    $('category').innerHTML=option('','Category')+options;
     if(groups.includes(category)) $('category').value=category;
     $('group').innerHTML=options;
     $('brands').innerHTML=[...new Set(all.map(p=>p.brand).filter(Boolean))].sort().map(b=>option(b)).join('');
@@ -161,6 +160,7 @@
     action=mode;current=p;retry=null;chosenUnit=!!p;
     const availability=mode==='availability';
     $('form').reset();
+    $('scope').textContent=Array.isArray(p?.shops)?'Changes apply to every store that carries this product.':'Changes apply to all stores.';
     $('fields').hidden=availability;$('availability').hidden=!availability;
     for(const input of $('fields').querySelectorAll('input,select')) input.disabled=availability;
     $('save').classList.toggle('pause',availability && p.active);
@@ -196,11 +196,17 @@
   sheet.oncancel=e=>{if(saving)e.preventDefault();};
   function showProduct(id,keepFilters=false){
     highlighted=id;
-    if(!keepFilters)resetFilters();
+    if(!keepFilters){
+      resetFilters();
+      // A duplicate or a just-edited paused product must be discoverable.
+      const row=get(id);
+      if($('store').value && Array.isArray(row?.shops) && !row.shops.includes($('store').value)) $('store').value='';
+      if($('store').value && !row?.active) $('query').value=row?.name||'';
+    }
     render();
     if (!$('list').querySelector('.highlight')) {
       // Keep an Active or Inactive queue in place during seasonal changes.
-      $('filters').querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+      ($('store').value?$('store'):$('filters').querySelector('[aria-pressed=true]'))?.focus({preventScroll:true});
     } else $('list').querySelector('.highlight button')?.focus({preventScroll:true});
     window.scrollTo(0,0);
   }

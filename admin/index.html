@@ -7,32 +7,36 @@
 <style>/* STYLE */</style>
 </head>
 <body>
-<header><div class="wrap brand"><span class="pilot-wordmark">Caffé D’arte</span><span class="admin">Admin</span><span class="pilot">Retail pilot</span></div></header>
+<header><div class="wrap brand"><span class="pilot-wordmark">Caffé D’arte</span><span class="admin">Admin</span></div></header>
 <main class="wrap">
   <div id="loading" role="status"><div id="progress">Checking your Google account…</div><button id="retry" hidden>Try again</button></div>
   <div id="catalog" hidden>
     <div class="heading"><h1>Products</h1>
-      <button id="add" class="primary"><span aria-hidden="true" data-icon="plus"></span>Add product</button>
+      <button id="add" class="primary">Add product</button>
     </div>
     <section class="tools" aria-label="Find a product">
-      <div class="search"><span data-icon="search"></span><input type="search" aria-label="Search products" id="query" placeholder="Search products" autocapitalize="none" autocomplete="off" spellcheck="false" enterkeyhint="search"><button id="clear" aria-label="Clear search" hidden data-icon="close"></button></div>
+      <div class="lookup">
+        <div class="search"><input type="search" aria-label="Search products" id="query" placeholder="Search products" autocapitalize="none" autocomplete="off" spellcheck="false" enterkeyhint="search"><button id="clear" aria-label="Clear search" hidden>Clear</button></div>
+        <select id="store" aria-label="Preview products by store" hidden></select>
+      </div>
       <div class="controls">
         <div id="filters" role="group" aria-label="Availability">
           <button data-filter="all" aria-pressed="true">All</button><button data-filter="active" aria-pressed="false">Active</button><button data-filter="inactive" aria-pressed="false">Inactive</button>
         </div>
-        <label class="category"><span data-icon="filter"></span><span id="filterLabel">Category</span><span data-icon="down"></span><select id="category" aria-label="Filter by category"></select></label>
+        <span id="storeHint" hidden>Search also finds inactive items.</span>
+        <select id="category" aria-label="Filter by category"></select>
       </div>
     </section>
-    <div class="count"><span id="total" role="status"></span><button id="refresh"><span data-icon="refresh"></span>Refresh</button></div>
+    <div class="count"><span id="total" role="status"></span><button id="refresh">Refresh</button></div>
     <div class="list" id="list"></div>
     <button id="more" hidden>Show more</button>
     <div id="empty" hidden><h2>No matches</h2><p id="emptyText">Try another name or category.</p><button id="reset">Clear filters</button></div>
-    <footer>Changes apply to all stores in this pilot.</footer>
+    <footer id="storeNote">Store selection changes the preview only.</footer>
   </div>
 </main>
 <dialog id="sheet" aria-labelledby="title">
   <form id="form">
-    <div class="sheet-top"><h2 id="title"></h2><button aria-label="Close" type="button" id="close" data-icon="close"></button></div>
+    <div class="sheet-top"><h2 id="title"></h2><button aria-label="Close" type="button" id="close">Close</button></div>
     <div class="sheet-body">
       <div id="fields">
         <label>Product name<input id="name" required maxlength="100" placeholder="e.g. Toasted marshmallow" autocomplete="off"></label>
@@ -58,6 +62,7 @@
       <section class="preview"><div class="kicker">Barista preview</div><div id="example"></div><p id="hint"></p></section>
       <div id="feedback" role="alert" hidden><span id="error"></span><button type="button" id="resolve" hidden></button></div>
     </div>
+    <p class="scope" id="scope">Changes apply to all stores.</p>
     <div class="sheet-actions"><button type="button" id="cancel">Cancel</button><button type="submit" class="primary" id="save">Save product</button></div>
   </form>
 </dialog>

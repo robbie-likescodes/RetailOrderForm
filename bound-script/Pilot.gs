@@ -65,12 +65,12 @@ function pilotStorage_(props, prefix, shop = 'Lake Otis') {
   const head = prefix + 'head';
   function readSlot(slot, count) {
     pilotRequire_(['a','b'].includes(slot) && Number.isInteger(count) && count > 0 && count <= 24,
-      'Invalid pilot snapshot. Stop and review.', 503);
+      'Unable to read saved data. Contact the office.', 503);
     const all = props.getProperties();
     let encoded = '';
     for (let i = 0; i < count; i++) {
       const part = all[prefix + slot + i];
-      pilotRequire_(part, 'Incomplete pilot snapshot. Stop and review.', 503);
+      pilotRequire_(part, 'Saved data is incomplete. Contact the office.', 503);
       encoded += part;
     }
     return encoded;
@@ -85,20 +85,20 @@ function pilotStorage_(props, prefix, shop = 'Lake Otis') {
       const zipped = Utilities.newBlob(Utilities.base64Decode(encoded), 'application/gzip');
       const state = JSON.parse(Utilities.ungzip(zipped).getDataAsString('UTF-8'));
       pilotRequire_(Array.isArray(state.orders) && Array.isArray(state.receipts) &&
-        state.orders.every(o => o.shop === shop), 'Invalid pilot data.', 503);
+        state.orders.every(o => o.shop === shop), 'Could not load the saved orders.', 503);
       return state;
     },
     save(state) {
-      pilotRequire_(state.orders.every(o => o.shop === shop), 'Invalid shop in pilot save.', 503);
+      pilotRequire_(state.orders.every(o => o.shop === shop), 'Check the store before saving.', 503);
       const raw = props.getProperty(head);
       const slot = raw && JSON.parse(raw).slot === 'a' ? 'b' : 'a';
       const encoded = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(state))).getBytes());
       const count = Math.ceil(encoded.length / 8000);
-      pilotRequire_(count <= 24, 'Test storage full. Existing orders preserved.', 507);
+      pilotRequire_(count <= 24, 'Storage is full. Existing orders are safe. Contact the office.', 507);
       const chunks = {};
       for (let i = 0; i < count; i++) chunks[prefix + slot + i] = encoded.slice(i*8000, (i+1)*8000);
       props.setProperties(chunks, false);
-      pilotRequire_(readSlot(slot,count) === encoded, 'Could not verify test save.', 503);
+      pilotRequire_(readSlot(slot,count) === encoded, 'Could not verify the save.', 503);
       props.setProperty(head, JSON.stringify({slot,count}));
     }
   };
@@ -135,7 +135,7 @@ function pilotProcess_(storage, getCatalog, role, action, p, identity, clock = (
   }
   const roles = {barista: ['create','saveDraft','correct'], driver: ['ack','pick','depart','deliver','finish'], manager: []};
   pilotRequire_(typeof role === 'string' && Object.prototype.hasOwnProperty.call(roles,role) &&
-    (action === 'read' || roles[role].includes(action)), 'Invalid test role or action.', 403);
+    (action === 'read' || roles[role].includes(action)), 'This action is unavailable for your role.', 403);
   pilotRequire_(p && typeof p === 'object' && !Array.isArray(p) &&
     (!('shop' in p) || p.shop === shop), 'Invalid shop or request.', 403);
   const state = storage.load();
@@ -211,8 +211,8 @@ function pilotProcess_(storage, getCatalog, role, action, p, identity, clock = (
     }
   }
   const code = shop === 'Lake Otis' ? 'LO' : shop.toUpperCase().replace(/\s+/g,'');
-  const id = creating ? code + '-TEST-' + Utilities.getUuid().slice(0,13).toUpperCase() : p.orderId;
-  pilotRequire_(!creating || !orders.some(o => o.id === id), 'Test ID conflict. Retry.');
+  const id = creating ? code + '-' + Utilities.getUuid().slice(0,13).toUpperCase() : p.orderId;
+  pilotRequire_(!creating || !orders.some(o => o.id === id), 'Order number already in use. Please try again.');
   const updated = pilotApply_(orders[index], action, p, catalog, now.toISOString(), id,
     identity ? identity.name : 'Owner rehearsal', shop);
   if (identity) updated.events[updated.events.length - 1].actor = identity.name;

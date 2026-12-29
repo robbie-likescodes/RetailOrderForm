@@ -85,16 +85,14 @@ html:has(.ba) { background: #f5f6f4; -webkit-text-size-adjust: 100%; }
 .ba .ba-header .ba-label { margin-bottom: 4px; }
 .ba .ba-header .ba-link { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .ba .ba-header svg { width: 19px; height: 19px; flex: none; }
-.ba .ba-action { width: 100%; display: grid; grid-template-columns: 44px minmax(0,1fr) 13px; align-items: center; padding: 17px 15px; gap: 13px; border-radius: 18px; text-align: left; min-height: 96px; box-shadow: 0 3px 12px #1734260c; }
+.ba .ba-action { width: 100%; display: grid; grid-template-columns: minmax(0,1fr) 13px; align-items: center; padding: 18px 20px; gap: 13px; border-radius: 18px; text-align: left; min-height: 96px; box-shadow: 0 3px 12px #1734260c; }
 .ba .ba-action.ba-primary { background: linear-gradient(115deg,#155948,#104136); border: 0; box-shadow: 0 5px 14px #12463620; }
-.ba .ba-action .ba-symbol { display: grid; place-content: center; }
 .ba .ba-action.ba-primary:hover { background: #114937; }
 .ba .ba-action .ba-arrow { transition: transform .22s ease; }
 @media (hover:hover) { .ba .ba-action:hover .ba-arrow { transform: translateX(3px) rotate(45deg); } }
 .ba .ba-action b { font-size: clamp(18px, 5vw, 21px); letter-spacing: -.025em; display: block; line-height: 1.2; margin-bottom: 4px; }
 .ba .ba-action small { font-weight: 450; text-wrap: balance; }
 .ba .ba-primary small { color: #e1f0e8; }
-.ba .ba-action svg { width: 44px; height: 44px; padding: 10px; border-radius: 14px; background: var(--ba-faint); color: var(--ba-accent); }
 .ba .ba-primary svg { background: #ffffff22; color: #fff; }
 .ba .ba-arrow { display: block; width: 8px; height: 8px; border-right: 2px solid currentColor; border-top: 2px solid currentColor; transform: rotate(45deg); margin-right: 4px; opacity: .8; }
 .ba .ba-status { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 99px; color: #245843; background: #e7f2e9; font-size: 12px; font-weight: 700; line-height: 1.3; max-width: 100%; }
@@ -109,7 +107,6 @@ html:has(.ba) { background: #f5f6f4; -webkit-text-size-adjust: 100%; }
 .ba .ba-home-summary { display: grid; gap: 8px; margin-top: 8px; padding-bottom: 8px; }
 .ba .ba-summary-meta { font-size: 14px; color: var(--ba-secondary); }
 .ba .ba-home-summary button { justify-self: stretch; display: flex; align-items: center; justify-content: space-between; padding-inline: 0; border-top: 1px solid var(--ba-line); border-radius: 0; }
-.ba .ba-home-summary button svg { width: 16px; height: 16px; }
 .ba .edit-screen { gap: 10px; }
 .ba .ba-reorder, .ba .ba-new-items {
   border: 1px solid #efd781; background: #fff6cc; color: #392d0d;
@@ -120,7 +117,6 @@ html:has(.ba) { background: #f5f6f4; -webkit-text-size-adjust: 100%; }
 }
 .ba .ba-again-heading { justify-content: space-between; padding: 11px 0; }
 .ba .ba-again-heading h2 { font-size: 17px; }
-.ba .ba-again-heading svg { width: 18px; height: 18px; color: #916100; }
 .ba .ba-reorder small { color: #6d5516; font-size: 12px; line-height: 1.4; }
 .ba .ba-again-row {
   display: grid; grid-template-columns: minmax(0,1fr) minmax(82px,auto);
@@ -145,7 +141,6 @@ html:has(.ba) { background: #f5f6f4; -webkit-text-size-adjust: 100%; }
 .ba .ba-again-row .ba-unavailable { max-width: 85px; text-align: right; font-weight: 650; }
 .ba .ba-reorder summary { min-height: 44px; border-top: 1px solid #edde9e; font-size: 14px; }
 .ba .ba-new-items { background: #f4efff; color: #34204f; border-color: #d8c5f5; }
-.ba .ba-new-items .ba-again-heading svg { color: #7742b1; }
 .ba .ba-new-items .ba-again-row { border-color: #dfd1f4; }
 .ba .ba-new-items small { color: #644779; font-size: 12px; line-height: 1.4; }
 .ba .ba-new-items summary { min-height: 44px; color: #553185; border-top: 1px solid #dfd1f4; font-size: 14px; }
@@ -357,8 +352,7 @@ body:has(.ba-sheet[open]), body:has(.ba-dialog[open]) { overflow: hidden; }
   .ba .ba-line-status { gap: 0 6px; }
   .ba .ba-line-status .ba-remove { font-size: 12px; padding-inline: 2px; }
   .ba .ba-actual { padding: 13px; }
-  .ba .ba-action { gap: 10px; padding: 14px 12px; grid-template-columns: 39px minmax(0,1fr) 10px; }
-  .ba .ba-action svg { width: 39px; height: 39px; padding: 9px; }
+  .ba .ba-action { gap: 10px; padding: 16px; grid-template-columns: minmax(0,1fr) 10px; }
   .ba .ba-dock { padding: 10px; }
   .ba .ba-dock button { font-size: 14px; min-width: 0; max-width: 60%; padding-inline: 10px; }
   .ba .ba-row > .ba-link { flex-shrink: 0; }

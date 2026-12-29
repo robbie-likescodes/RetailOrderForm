@@ -53,10 +53,19 @@ The shared Barista link lets its holder select any of these five shops.
 
 Lake Otis retains its original storage keys. Each other store has a separate
 order history, draft, shortage list, signature history and retry receipts.
-Driver and Manager aggregate submitted orders across stores. Drafts never
-enter those lists. All shops use the same pilot catalog, including Admin
-updates. The build rejects store-restricted active products until separate
-catalog rules are configured.
+Driver opens on all outstanding orders, including when there is only one.
+The store name heads the card, picking, delivery and summary views. Manager
+starts with all stores and supports comparing any subset. Drafts never enter
+those views. Admin opens on the full catalog. Its store filter shows what
+the selected store can order or find through search. Existing catalog edits
+apply to all stores carrying the product. Optional product `shops` assignments
+limit both visibility and order validation. Unassigned products are shared.
+
+The four final-draft screens use normal retail wording. They still use the
+same isolated order storage and role checks. New references omit the old
+testing marker. For earlier records only the presentation changes. Use the
+original stored ID for lookups and writes. The updated screens do not turn
+on live accounting, inventory or outbound messages.
 
 ### Check the current pilot
 

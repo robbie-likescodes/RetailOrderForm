@@ -112,6 +112,7 @@ def run(browser,late,db):
         b.click('#submitBtn')
         b.get_by_text('Order saved',exact=True).first.wait_for()
         d=view('driver')
+        press(d,'order')
         press(d,'partial')
         d.fill('[data-field="qty"]','3')
         d.select_option('[data-field="reason"]',label='Out of stock')

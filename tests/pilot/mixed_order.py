@@ -124,6 +124,7 @@ def run(browser, links):
     barista.get_by_text('Order saved', exact=True).first.wait_for()
 
     driver = view('driver')
+    driver.click('[data-action="order"]')
     expect(driver.locator('[data-line]')).to_have_count(6)
 
     def press(action, item=None):

@@ -28,7 +28,7 @@ function order(id,shop,items,date=today) {
 
 // Model the DOM operations used by the real delegated handlers. Assert on the
 // rendered report, order details and CSV, independently of its internal model.
-async function screen(orders,{pilot=false,example=false}={}) {
+async function screen(orders,{pilot=false,example=false,orderLabel}={}) {
   const parts = new Map(), downloads = [];
   const node = id => {
     if (!parts.has(id)) {
@@ -57,7 +57,7 @@ async function screen(orders,{pilot=false,example=false}={}) {
   };
   const el=node('app');
   const portal={
-    el,esc,time:stamp=>stamp,day:()=>today,toast:message=>assert.fail(message),
+    el,esc,orderLabel,time:stamp=>stamp,day:()=>today,toast:message=>assert.fail(message),
     read:async()=>({products,shops:raw.shops,orders,...(pilot?{shop:'Lake Otis'}:{})}),
     ...(example?{startManagerExample:true,managerExample:()=>sample({products},today)}:{})
   };
@@ -274,4 +274,55 @@ test('calendar navigation retains the chosen product and custom dates apply only
   assert.equal(ui.value('Lake Otis'),'12');
   ui.click({range:'All dates'});
   assert.equal(ui.value('Lake Otis'),'36');
+});
+
+test('the shared Manager opens with all five stores and no sample source or testing instructions',async()=>{
+  const ui=await screen([]);
+  assert.equal(ui.node('mg-source').innerHTML,'');
+  assert.match(ui.node('mg-controls').innerHTML,/Select stores, All 5 stores/);
+  for(const mode of ['0','1','2']){
+    ui.click({mode});
+    assert.match(text(ui.body()),/No orders yet Submitted orders will appear here/);
+    assert.doesNotMatch(text(ui.body()),/sample|pilot|test|practice|Lake Otis/i);
+  }
+  ui.click({act:'source'});
+  assert.equal(ui.node('mg-dialog').open,false);
+  ui.click({act:'shops'});
+  assert.equal(ui.node('mg-title').textContent,'Select stores');
+  assert.deepEqual(ui.node('mg-shop-list').querySelectorAll('input:checked').map(i=>i.value),raw.shops);
+  ui.click({act:'clear-shops'});
+  assert.equal(ui.node('mg-apply').disabled,true);
+  ui.click({act:'all-shops'});
+  assert.equal(ui.node('mg-apply').textContent,'Compare 5 stores');
+});
+
+test('an empty store selection can show all stores without losing the chosen product, date or report',async()=>{
+  const ui=await screen([order('HF-3','Huffman',[['376',3]])]);
+  ui.click({sku:'376'});
+  ui.select(['Camelot']);
+  assert.match(ui.node('mg-controls').innerHTML,/Select stores, Camelot/);
+  assert.match(text(ui.body()),/Other stores have orders for these dates. Show all stores/);
+  ui.click({act:'show-all-stores'});
+  assert.equal(ui.value('Huffman'),'3');
+  assert.match(ui.node('mg-controls').innerHTML,/Select stores, All 5 stores/);
+  ui.click({step:'-1'});
+  assert.match(text(ui.body()),/No orders in this period Try a different date range. Show all dates/);
+  ui.click({range:'All dates'});
+  assert.equal(ui.value('Huffman'),'3');
+});
+
+test('order details and CSV use the display ID while trace relationships keep the original ID',async()=>{
+  const o=order('MULDOON-TEST-123','Muldoon',[['376',4,1,1]]);
+  Object.assign(o.lines[0],{reason:'Out of stock',stockShort:3});
+  const ui=await screen([o],{orderLabel:id=>id.replace('-TEST-','-')});
+  ui.click({mode:'1'});
+  assert.match(ui.body(),/data-order="MULDOON-TEST-123"/);
+  ui.click({item:'376',order:o.id});
+  assert.match(text(ui.details()),/MULDOON-123/);
+  assert.doesNotMatch(text(ui.details()),/MULDOON-TEST-/);
+  for(const kind of ['current','changes']){
+    const csv=await ui.csv(kind);
+    assert.equal(csv.rows.length,1);
+    assert.match(csv.rows[0],/^"MULDOON-123","Muldoon"/);
+  }
 });

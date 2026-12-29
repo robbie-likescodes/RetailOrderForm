@@ -3,7 +3,7 @@
 function doGet(e) {
   const role = e && e.parameter && e.parameter.view;
   if (role !== 'barista' && role !== 'driver')
-    return HtmlService.createHtmlOutput('Open the full pilot link for your role.');
+    return HtmlService.createHtmlOutput('Open the full link for your role.');
   return linkPage_(role);
 }
 

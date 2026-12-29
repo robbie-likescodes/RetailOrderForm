@@ -50,13 +50,11 @@ def build_roles(domain, owner, tokens, wordmark=None):
         raise ValueError('Supply two distinct, securely generated staff links')
     digests = {r:base64.urlsafe_b64encode(hashlib.sha256(k.encode()).digest()).decode().rstrip('=')
                for r,k in tokens.items()}
-    base = build_base(wordmark,admin_domain=domain)
+    base = build_base(wordmark,admin_domain=domain,all_stores=True)
     catalog = json.loads(source('pilot/catalog.json'))
     shops = catalog['shops']
     if not shops or len(shops) != len(set(shops)) or 'Lake Otis' not in shops:
         raise ValueError('Check the pilot store list')
-    if any(set(p.get('shops', shops)) != set(shops) for p in catalog['products'] if p['active']):
-        raise ValueError('Configure store-specific product access before deploying a restricted catalog')
     server = base['Code.gs']
     source_server = source('shared-pilot/Server.gs')
     logic = server.split(source_server)[0]

@@ -11,17 +11,15 @@
 .pilot-inner{width:min(100%,756px);margin:auto;min-height:60px;padding:9px 17px;display:flex;align-items:center;gap:14px}
 .pilot-inner img{width:138px;height:auto;max-width:42%}
 .pilot-wordmark{font:600 italic 18px Georgia,serif}
-#role{padding-left:14px;color:#173e32;font-weight:650;font-size:15px;line-height:1.5;border-left:1px solid #dce5de}
-.pilot-tag{font-size:11px;font-weight:650;color:#855022;background:#fff3dc;line-height:1;padding:7px 10px;border-radius:18px;margin-left:auto}
+#role{margin-left:auto;color:#173e32;font-weight:650;font-size:16px;letter-spacing:-.015em;line-height:1.5}
 .opening{max-width:520px;margin:55px auto;text-align:center;padding:20px;color:#54655d}
 .opening button{margin-top:14px;color:#145445}
 .stores{max-width:472px;margin:clamp(12px,6vh,64px) auto 0;color:#172b25}
-.stores h1{font-size:clamp(27px,7vw,34px);letter-spacing:-.04em;margin-bottom:6px}
+.stores h1{font-size:clamp(27px,7vw,34px);letter-spacing:-.04em;margin-bottom:22px}
 .stores h1:focus{outline:none}
 .stores p{font-size:15px;line-height:1.4;color:#56675e;margin-bottom:22px}
 .store-list{display:grid;gap:10px}
-.store-list button{display:flex;align-items:center;text-align:left;gap:14px;padding:12px 18px 12px 13px;min-height:66px;min-width:0;overflow-wrap:anywhere;border:1px solid #dce4df;border-radius:18px;box-shadow:0 2px 4px #17372805;background:white;font-size:18px;letter-spacing:-.02em;touch-action:manipulation;transition:background-color .15s,transform .16s,border-color .15s}
-.store-list svg{flex:none;width:40px;height:40px;background:#e9f3ed;color:#155746;border-radius:13px;padding:9px}
+.store-list button{display:flex;align-items:center;text-align:left;gap:14px;padding:14px 22px 14px 20px;min-height:66px;min-width:0;overflow-wrap:anywhere;border:1px solid #dce4df;border-radius:18px;box-shadow:0 2px 4px #17372805;background:white;font-size:19px;letter-spacing:-.02em;touch-action:manipulation;transition:background-color .15s,transform .16s,border-color .15s}
 .store-list button::after{content:"";width:8px;height:8px;border:solid #547268;border-width:2px 2px 0 0;transform:rotate(45deg);margin-left:auto;flex:none}
 @media(hover:hover){.store-list button:enabled:hover{background:#f5fbf7;border-color:#7eab95}}
 .store-list button:enabled:active{transform:scale(.985);background:#e9f3ed}
@@ -30,16 +28,16 @@
 @keyframes store-wait{to{transform:rotate(405deg)}}
 .stores .store-message{margin:14px 0 0;font-size:14px}
 .stores .store-message[data-error]{color:#a62623}
-@media(max-height:670px){.stores{margin-top:5px}.stores p{margin-bottom:15px}.store-list{gap:8px}.store-list button{min-height:56px;padding-block:8px}}
+@media(max-height:670px){.stores{margin-top:5px}.stores h1{margin-bottom:16px}.store-list{gap:8px}.store-list button{min-height:56px;padding-block:8px}}
 @media(prefers-reduced-motion:reduce){.store-list button{transition:none}.store-list button[aria-busy=true]::after{animation:none}}
 #app .ba{--ba-sticky-top:0px}
-@media(max-width:380px){.pilot-inner{padding-inline:12px;min-height:52px;gap:9px}.pilot-inner img{max-width:39%}#role{font-size:14px;padding-left:9px}.pilot-tag{padding:6px 8px}}
+@media(max-width:380px){.pilot-inner{padding-inline:12px;min-height:52px;gap:9px}.pilot-inner img{max-width:39%}#role{font-size:15px}}
 @media print{.pilot-top{display:none}}
 </style>
 <style id="pageStyle"></style>
 </head>
 <body>
-<header class="pilot-top"><div class="pilot-inner"><span class="pilot-wordmark">Caffé D’arte</span><span id="role"></span><span class="pilot-tag">Test only</span></div></header>
+<header class="pilot-top"><div class="pilot-inner"><span class="pilot-wordmark">Caffé D’arte</span><span id="role"></span></div></header>
 <main id="app"><section class="opening" role="status"><p id="openingText">Opening…</p><button id="reopen" hidden>Try again</button></section></main>
 <div id="notice" role="status" hidden></div>
 <script>
@@ -91,14 +89,12 @@
     notice.hidden=true;
     el.innerHTML='<section class="stores" aria-labelledby="store-heading">'+
       '<h1 id="store-heading" tabindex="-1">Select your store</h1>'+
-      '<p>Which store is this order for?</p><div class="store-list"></div>'+
+      '<div class="store-list"></div>'+
       '<p class="store-message" role="status"></p></section>';
     const list=el.querySelector('.store-list');
     for (const shop of shops) {
       const button=document.createElement('button');
       button.type='button';
-      button.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+
-        '<path d="M4 13v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M2 9l2-6h16l2 6M2 9a3.33 3.33 0 0 0 6.67 0A3.33 3.33 0 0 0 15.33 9 3.33 3.33 0 0 0 22 9M8.67 9l.66-6m6 6-.66-6M9 21v-6h6v6"/></svg>';
       button.append(shop);
       button.onclick=()=>start(shop,button);
       list.append(button);
@@ -136,6 +132,8 @@
       return;
     }
     const screen={
+      // Older order references remain intact in storage and in every write.
+      orderLabel:id=>String(id??'').replace(/^([A-Z]+)-TEST-/, '$1-'),
       el,toast,requireSignature:role==='barista',officeRequests,
       changeStore:role==='barista'?()=>showStores(true):undefined,
       driverDrafts:role==='driver'?new Map():undefined,

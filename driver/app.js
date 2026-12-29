@@ -22,6 +22,7 @@
   const dirty = o => !o.completedAt && o.lines.some(line => drafts.has(key(o,line)));
   const number = value => value == null ? "—" : Number(value);
   const at = iso => iso ? esc(time(iso)) : "";
+  const orderLabel = o => esc(Portal.orderLabel ? Portal.orderLabel(o.id) : o.id);
   const tag = (label, cls = "") => `<span class="d-tag ${cls}">${esc(label)}</span>`;
   const title = o => !planned(o) ? (o.completedAt ? "Closed · no items" : "All items removed")
     : o.completedAt ? (o.lines.some(l=>l.delivered>0) ? "Delivered" : "None delivered") : o.departedAt ? "On route"
@@ -33,15 +34,9 @@
   let scope = "all", query = "", lastSpot = 0, listSpot = 0, refreshAgain = false;
   let lastSaved = "", savedAt = 0, lastTap, feedback = "", feedbackAt = 0;
   const iconPaths = {
-    back: "M14.5 5 7.5 12l7 7", next:"M9 5l7 7-7 7", down:"M5 9l7 7 7-7",
+    back: "M14.5 5 7.5 12l7 7", down:"M5 9l7 7 7-7",
     check:"M4 12l5 5L20 6", reload:"M20 10a8 8 0 1 0 .1 4M20 4v6h-6",
-    note:"M5 4h14v12l-4 4H5zM9 9h6M9 13h4M15 20v-4h4",
-    print:"M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11h1",
-    box:"M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10M8 5l9 4v4",
-    truck:"M2 17h2M8 17h8M20 17h2v-5l-4-5h-4M2 17V5h12v12M14 12h8M8 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0M20 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
-    search:"M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6", clear:"M6 6l12 12M18 6 6 18",
-    edit:"M4 16 16 4l4 4L8 20H4zM13 7l4 4", alert:"M12 4 2 20h20zM12 10v4M12 17v.1",
-    time:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2"
+    clear:"M6 6l12 12M18 6 6 18"
   };
   const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="${iconPaths[name]}"/></svg>`;
   const button = (action, text, css = "", disabled = false, symbol = "", attributes = "") =>
@@ -83,6 +78,15 @@
     return `<div class="d-tabs" role="group" aria-label="${esc(label)}" style="--tabs:${options.length};--tab:${options.findIndex(t=>t[0]===value)}">${options.map(([id,text,n]) =>
       `<button type="button" data-action="${id}" aria-pressed="${value===id}">${text} <span>${n}</span></button>`).join("")}</div>`;
   }
+  function orderButton(o) {
+    const label=o.completedAt ? "View summary" : o.departedAt ? "Delivery" : "Pick list";
+    return button("order",label,"d-primary d-open-order",false,"",
+      `aria-label="${label} for ${esc(o.shop)}, ${esc(day(o.date))}, ${esc(clock(o.createdAt))}"`);
+  }
+  function orderHeading(o,stage,showCount=false) {
+    return `<div class="d-title"><h1 class="d-store" tabindex="-1">${esc(o.shop)}</h1>
+      <p><strong>${stage}</strong><span>${esc(day(o.date))}${showCount ? " · "+count(planned(o)) : ""}</span></p></div>`;
+  }
   function dispatch() {
     const open=orders.filter(o=>!o.completedAt);
     const closed=orders.filter(o=>o.completedAt);
@@ -93,18 +97,19 @@
       ${tabs([["open","Open",open.length],["done","Completed",closed.length]],filter,"Order status")}
       ${rows.map((o,i) => `
         ${rows[i-1]?.date !== o.date ? `<h3 class="d-date">${esc(day(o.date))}</h3>` : ""}
-        <article class="d-card d-stack" data-order="${esc(o.id)}">
-          <div class="d-between"><h2>${esc(o.shop)}</h2>${tag(title(o),o.completedAt ? "ok" : "")}</div>
+        <article class="d-card d-stack d-order" data-order="${esc(o.id)}">
+          <div class="d-between"><h2 class="d-store">${esc(o.shop)}</h2>${tag(title(o),o.completedAt ? "ok" : "")}</div>
           <div class="d-small">${esc(o.staff)} · ${esc(clock(o.createdAt))} · ${count(planned(o))}</div>
           ${!o.completedAt ? progress(o) : ""}
           ${pending(o) ? tag(o.departedAt ? "Late change" : "Order updated","attention") : ""}
           ${dirty(o) ? tag("Unsaved count", "attention") : ""}
-          <div class="d-between"><span class="d-small">${o.completedAt ? "Closed "+esc(clock(o.completedAt)) : outstanding(o).length + " left"}${issues(o).length ? " · "+issues(o).length+" flagged" : ""}</span>
-            ${button("order",o.completedAt ? "View summary" : o.departedAt ? "Delivery" : "Pick list","d-primary",false,o.departedAt ? "truck" : "box")}</div>
-          <small class="d-id">${esc(o.id)} · Rev ${o.revision}</small>
+          <div class="d-between">
+            <div><span class="d-small">${o.completedAt ? "Closed "+esc(clock(o.completedAt)) : outstanding(o).length + " left"}${issues(o).length ? " · "+issues(o).length+" flagged" : ""}</span>
+            ${o.revision>1 ? `<small class="d-id">Revision ${o.revision}</small>` : ""}</div>
+            ${orderButton(o)}</div>
         </article>`).join("") || `<div class="d-card d-empty">
-          ${icon(filter==="done"?"check":"box")}<h2>${filter==="done" ? "No deliveries yet" : "No open orders"}</h2>
-          <p>${filter==="done" ? "Finished deliveries will appear here." : Portal.temporary ? "Create a practice order in Barista or try a sample." : "New orders will appear here automatically."}</p>
+          <h2>${filter==="done" ? "No deliveries yet" : "No open orders"}</h2>
+          <p>${filter==="done" ? "Finished deliveries will appear here." : "New orders from all stores will appear here automatically."}</p>
           ${filter==="open" && Portal.sampleOrder && !orders.length ? button("sample","Try a six-item order","d-primary") : ""}</div>`}
     </section>`;
   }
@@ -145,7 +150,7 @@
         <span>${c.from===c.to ? "No net change · " : ""}${esc(changeAction(o,c))}</span>
         <small>${esc(clock(c.at))} · View item</small></button>`).join("")}
       <p>Acknowledging tells the shop you saw revision ${o.revision}. Your saved counts stay the same.</p>
-      ${button("ack","Acknowledge changes","d-primary",locked(),"check")}
+      ${button("ack","Acknowledge changes","d-primary",locked())}
     </section>`;
   }
 
@@ -200,17 +205,17 @@
     if (draft) return editor(o,l,draft);
     if (!needDrop(l)) return "";
     if (o.departedAt) {
-      if (l.delivered != null) return actual(l) ? button("different","Edit","d-link",locked(),"edit") : "";
+      if (l.delivered != null) return actual(l) ? button("different","Edit","d-link",locked()) : "";
       if (actual(l) > l.qty) return button("different","Enter actual delivery","d-primary",locked());
       return `<div class="d-actions">
-        ${button("drop",actual(l) ? "Delivered "+actual(l) : "Confirm 0 delivered","d-primary",locked(),"check")}
+        ${button("drop",actual(l) ? "Delivered "+actual(l) : "Confirm 0 delivered","d-primary",locked())}
         ${actual(l) ? button("different","Different amount","",locked()) : ""}</div>`;
     }
-    if (!l.qty) return button("return","Confirm all returned","d-primary",locked(),"check");
-    if (!needPick(l)) return button("partial","Edit","d-link",locked(),"edit");
+    if (!l.qty) return button("return","Confirm all returned","d-primary",locked());
+    if (!needPick(l)) return button("partial","Edit","d-link",locked());
     const excess = actual(l)>l.qty;
     return `<div class="d-actions d-picks">
-      ${button("full",excess ? "Kept "+l.qty : actual(l)>0 ? "Add "+(l.qty-l.picked) : "Pick "+l.qty,"d-primary",locked(),"check")}
+      ${button("full",excess ? "Kept "+l.qty : actual(l)>0 ? "Add "+(l.qty-l.picked) : "Pick "+l.qty,"d-primary",locked())}
       ${button("partial","Partial","",locked())}
       ${button("unavailable","None","d-none",locked(),"",'aria-label="None available"')}
     </div>`;
@@ -315,7 +320,7 @@
   function filters(o) {
     return `<div class="d-filter">
       ${tabs([["all","All",o.lines.length],["todo","To do",outstanding(o).length],["issues","Issues",issues(o).length]],scope,"Filter items")}
-      ${o.lines.length>7 ? `<div class="d-search">${icon("search")}<input type="search" data-field="search" placeholder="Find a product" aria-label="Find a product" autocomplete="off" value="${esc(query)}">${iconButton("clear","Clear search","clear")}</div>` : ""}
+      ${o.lines.length>7 ? `<div class="d-search"><input type="search" data-field="search" placeholder="Find a product" aria-label="Find a product" autocomplete="off" value="${esc(query)}">${iconButton("clear","Clear search","clear")}</div>` : ""}
     </div>`;
   }
 
@@ -330,18 +335,18 @@
     else if (dirty(o)) {text="Unsaved count";action=button("resume","Go to entry","d-primary");}
     else if (!left) {
       text=!planned(o) ? "No items" : issues(o).length ? issues(o).length+" flagged" : "All checked";
-      action=button("review",!planned(o) ? "Review order" : drop ? "Review delivery" : "Review load","d-primary",locked(),drop ? "check" : "truck");
+      action=button("review",!planned(o) ? "Review order" : drop ? "Review delivery" : "Review load","d-primary",locked());
     }
     return `<div class="d-dock d-between"><b aria-live="polite">${text}</b>${action}</div>`;
   }
   function orderDetails(o) {
-    return `<div class="d-print">${esc(o.id)} · Revision ${o.revision} · ${esc(o.staff)} · ${at(o.createdAt)}</div>
+    return `<div class="d-print">${orderLabel(o)} · Revision ${o.revision} · ${esc(o.staff)} · ${at(o.createdAt)}</div>
     <details class="d-info d-card" id="d-details">
       <summary>Order details ${icon("down")}</summary>
       <div class="d-stack">
-        <div>${esc(o.staff)} · ${at(o.createdAt)}<small class="d-id">${esc(o.id)} · Revision ${o.revision}</small></div>
+        <div>${esc(o.staff)} · ${at(o.createdAt)}<small class="d-id">${orderLabel(o)} · Revision ${o.revision}</small></div>
         ${o.departedAt ? "<p>Left warehouse · "+at(o.departedAt)+"</p>" : ""}
-        <div class="d-actions">${button("history","History","",false,"time")}${button("print","Print","",false,"print")}</div>
+        <div class="d-actions">${button("history","History")}${button("print","Print")}</div>
       </div></details>`;
   }
   function report(o) {
@@ -355,11 +360,11 @@
       drop ? "Confirm what reached the shop. Finishing locks these delivery counts." :
         "Check the load before leaving. Departure locks the picked quantities.";
     return `<section class="d-stack d-report">
-      ${closed ? `<div class="d-complete">${icon("check")} ${o.lines.some(l=>l.delivered>0) ? "Delivered" : "None delivered"} · ${at(o.completedAt)}</div>` : ""}
-      <div class="d-title"><h1 tabindex="-1">${title}</h1><p>${esc(o.shop)} · ${esc(day(o.date))} · ${count(planned(o))}</p></div>
+      ${orderHeading(o,title,true)}
+      ${closed ? `<div class="d-complete">${o.lines.some(l=>l.delivered>0) ? "Delivered" : "None delivered"} · ${at(o.completedAt)}</div>` : ""}
       <div class="d-card d-stack">
         <div class="d-between"><h3>${empty ? "All items removed" : flagged ? closed ? "Recorded differences" : "Check differences" : "All counts match"}</h3>
-          ${flagged ? tag(flagged+" flagged","attention") : icon("check")}</div>
+          ${flagged ? tag(flagged+" flagged","attention") : ""}</div>
         <p>${summary}</p>
       </div>
       ${o.notes ? shopNote(o) : ""}
@@ -371,7 +376,7 @@
             <div class="d-grid">${product(l)}<span>${l.qty}</span><span>${number(l.picked)}</span>${drop ? `<b>${number(l.delivered)}</b>` : ""}</div>
             ${issueText(o,l)}
             ${drop && gap>0 ? `<b class="d-short">${gap} short of final request</b>` : ""}
-            ${!closed && needDrop(l) && (!drop || actual(l)>0) ? button("revise","Edit","d-link",locked(),"edit",`data-jump="${lineAnchor(l)}" aria-label="Edit ${esc(l.name)}"`) : ""}
+            ${!closed && needDrop(l) && (!drop || actual(l)>0) ? button("revise","Edit","d-link",locked(),"",`data-jump="${lineAnchor(l)}" aria-label="Edit ${esc(l.name)}"`) : ""}
           </div>`;
         }).join("")}
       </div>
@@ -383,7 +388,7 @@
     </section>`;
   }
   function shopNote(o) {
-    return `<div class="d-shop-note">${icon("note")}<span><b>Shop note</b> ${esc(o.notes)}</span></div>`;
+    return `<div class="d-shop-note"><span><b>Shop note</b> ${esc(o.notes)}</span></div>`;
   }
   function detail(o) {
     if (confirming || o.completedAt) return report(o);
@@ -391,7 +396,7 @@
     return `<section class="d-stack d-work">
       <div class="d-sticky">
         <div class="d-between">
-          <div class="d-title"><p>${esc(o.shop)} · ${esc(day(o.date))}</p><h1 tabindex="-1">${!planned(o) ? "All items removed" : o.departedAt ? "Record delivery" : "Pick list"}</h1></div>
+          ${orderHeading(o,!planned(o) ? "All items removed" : o.departedAt ? "Record delivery" : "Pick list")}
           ${planned(o) ? `<div class="d-score"><b>${done(o)} <span>/ ${planned(o)}</span></b><small>${o.departedAt ? "recorded" : "checked"}</small></div>` : ""}
         </div>
         ${progress(o)}
@@ -495,7 +500,8 @@
       const wasStale = stale;
       const changed = JSON.stringify(data.orders.map(o => [o.id,o.version])) !== JSON.stringify(orders.map(o => [o.id,o.version]));
       orders = data.orders;
-      if (selected === undefined) {
+      // A single incoming order must not take over the queue on a shared device.
+      if (Portal.temporary && selected === undefined) {
         const open = orders.filter(o => !o.completedAt);
         if (open.length === 1) selected = open[0].id;
         else if (open.length > 1) selected = null;
@@ -651,7 +657,12 @@
       filter=action; paint(); app.querySelector?.(".d-tabs [aria-pressed=true]")?.focus({preventScroll:true});return;
     }
     if (action === "list" || action === "order") {
-      if (action === "order") listSpot=window.scrollY;
+      if (action === "order") {
+        // Keep a long queue's position. Near the top, a partially clipped
+        // heading is less helpful than returning to the full header.
+        const heading=app.querySelector?.("h1")?.getBoundingClientRect?.();
+        listSpot=heading && heading.bottom>0 ? 0 : window.scrollY;
+      }
       else filter=o?.completedAt ? "done" : "open";
       selected = action === "order" ? target.closest("[data-order]").dataset.order : null;
       confirming=false; notice=""; scope="all"; query=""; lastSaved="";

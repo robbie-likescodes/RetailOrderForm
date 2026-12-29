@@ -19,8 +19,9 @@ function staffOrders_(storage, getCatalog, role, action, payload, clock = () => 
   function products() {
     if (!catalog) {
       const listing = getCatalog();
-      catalog = {products:listing.products.filter(p => p.active !== false),
-        unavailable:listing.unavailable || [], staff:[]};
+      const allowed = p => !('shops' in p) || (Array.isArray(p.shops) && p.shops.includes(storage.shop));
+      catalog = {products:listing.products.filter(p => p.active !== false && allowed(p)),
+        unavailable:(listing.unavailable || []).filter(allowed), staff:[]};
     }
     return catalog;
   }

@@ -31,8 +31,10 @@ function adminCatalog_(props, baseProducts, action, payload = {}, now = new Date
   const state = storage.load();
   const categories = [...new Set(baseProducts.map(p => p.category))];
   const products = new Map();
-  for (const {id, name, category, unit, pack, brand, variant} of baseProducts) {
+  const assignments = new Map();
+  for (const {id, name, category, unit, pack, brand, variant, shops} of baseProducts) {
     products.set(id, {id, name, category, unit, pack, brand, variant, active:true, reason:'', version:'base'});
+    if (Array.isArray(shops)) assignments.set(id, shops);
   }
   for (const p of state.overlay || []) products.set(p.id, p);
   const zone = 'America/Anchorage';
@@ -42,6 +44,9 @@ function adminCatalog_(props, baseProducts, action, payload = {}, now = new Date
   function snapshot(changedId) {
     const list = Array.from(products.values(), product => {
       const {newSince, ...row} = product;
+      // Store assignments come from the source catalog, even after a name
+      // change or seasonal pause has been saved in the separate overlay.
+      if (assignments.has(row.id)) row.shops = assignments.get(row.id);
       // Compare calendar dates, including daylight-saving weekends.
       const age = (Date.parse(today) - Date.parse(newSince)) / 86400000;
       if (row.active && age >= 0 && age < 7) row.newSince = newSince;

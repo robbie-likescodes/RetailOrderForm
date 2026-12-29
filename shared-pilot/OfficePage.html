@@ -11,18 +11,17 @@
 .pilot-inner{width:min(100%,756px);margin:auto;min-height:60px;padding:9px 17px;display:flex;align-items:center;gap:14px}
 .pilot-inner img{width:138px;height:auto;max-width:42%}
 .pilot-wordmark{font:600 italic 18px Georgia,serif}
-#role{padding-left:14px;color:#173e32;font-weight:650;font-size:15px;line-height:1.5;border-left:1px solid #dce5de}
-.pilot-tag{font-size:11px;font-weight:650;color:#855022;background:#fff3dc;line-height:1;padding:7px 10px;border-radius:18px;margin-left:auto}
+#role{margin-left:auto;color:#173e32;font-weight:650;font-size:16px;letter-spacing:-.015em;line-height:1.5}
 .opening{max-width:520px;margin:55px auto;text-align:center;padding:20px;color:#54655d}
 .opening button{margin-top:14px;color:#145445}
 #app .ba{--ba-sticky-top:0px}
-@media(max-width:380px){.pilot-inner{padding-inline:12px;min-height:52px;gap:9px}.pilot-inner img{max-width:39%}#role{font-size:14px;padding-left:9px}.pilot-tag{padding:6px 8px}}
+@media(max-width:380px){.pilot-inner{padding-inline:12px;min-height:52px;gap:9px}.pilot-inner img{max-width:39%}#role{font-size:15px}}
 @media print{.pilot-top{display:none}}
 </style>
 <style id="pageStyle"></style>
 </head>
 <body>
-<header class="pilot-top"><div class="pilot-inner"><span class="pilot-wordmark">Caffé D’arte</span><span id="role"></span><span class="pilot-tag">Test only</span></div></header>
+<header class="pilot-top"><div class="pilot-inner"><span class="pilot-wordmark">Caffé D’arte</span><span id="role"></span></div></header>
 <main id="app"><section class="opening" role="status"><p id="openingText">Opening Manager…</p><button id="reopen" hidden>Try again</button></section></main>
 <div id="notice" role="status" hidden></div>
 <script>
@@ -80,6 +79,8 @@
       return;
     }
     const screen={
+      // Older order references remain intact in storage and in every write.
+      orderLabel:id=>String(id??'').replace(/^([A-Z]+)-TEST-/, '$1-'),
       el,toast,requireSignature:role==='barista',officeRequests,
       driverDrafts:role==='driver'?new Map():undefined,
       esc:v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])),

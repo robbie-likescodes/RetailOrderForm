@@ -17,7 +17,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
 // Exercise the driver's delegated input and click events with the pilot's actual
 // state transitions. No browser layout, polling timer or Google service needed.
-async function fixture() {
+async function fixture({queue=false}={}) {
   let order = apply(null, 'create', {
     date, staff: catalog.staff[0], items: [{id: '7', qty: 6}]
   }, catalog, stamp, 'TEST-ORDER');
@@ -34,6 +34,7 @@ async function fixture() {
   const portal = {
     el: app, day: () => date, time: () => '10:00 AM',
     esc: text => String(text ?? ''), id: () => 'test-driver-' + ++counter, toast() {},
+    orderLabel: id => id.replace(/^TEST-/, ''),
     read: async () => ({orders: [order]}),
     send: async (action, payload) => {
       calls.push({action, ...payload});
@@ -60,6 +61,7 @@ async function fixture() {
     dataset: data,
     closest(selector) {
       if (selector === '[data-action]') return this;
+      if (selector === '[data-order]') return {dataset:{order:order.id}};
       if (selector === '[data-line]') return row;
       return null;
     }
@@ -79,9 +81,50 @@ async function fixture() {
       items: [{id: '7', qty}], lateConfirmed: !!order.departedAt
     }, catalog, stamp);
   }
+  if (!queue) await click('order');
   return {app, portal, calls, click, input, correct, enabled, order: () => order,
     line: () => order.lines[0], tap: action => events.click({target: target({action})})};
 }
+
+test('one open order stays in the queue and each subsequent stage leads with the store', async () => {
+  const f = await fixture({queue:true});
+  assert.match(f.app.innerHTML,/data-action="open" aria-pressed="true"/);
+  assert.match(f.app.innerHTML,/<h2 class="d-store">Lake Otis<\/h2>/);
+  assert.match(f.app.innerHTML,/aria-label="Pick list for Lake Otis,/);
+  assert.doesNotMatch(f.app.innerHTML,/data-line=|class="d-id">TEST-/);
+  await f.click('order');
+  for (const [action, stage] of [[null,'Pick list'],['full','Pick list'],['review','Review load'],
+    ['depart','Record delivery'],['drop','Record delivery'],['review','Review delivery'],['finish','Delivery summary']]) {
+    if (action) await f.click(action);
+    assert.match(f.app.innerHTML,/<h1 class="d-store" tabindex="-1">Lake Otis<\/h1>/);
+    assert.ok(f.app.innerHTML.includes('<strong>'+stage+'</strong>'));
+    assert.doesNotMatch(f.app.innerHTML,/>TEST-ORDER|d="undefined"/);
+  }
+  assert.equal(f.calls[0].orderId,'TEST-ORDER');
+});
+
+test('dispatch includes all open stores in time order and leaves completed orders in their own tab', async () => {
+  const f = await fixture({queue:true});
+  const orders = ['Muldoon','Huffman','Boniface','Camelot','Lake Otis'].map((shop,i)=>({
+    ...f.order(),id:String(i),shop,createdAt:date+'T1'+i+':00:00Z'
+  }));
+  orders[1].completedAt=stamp;
+  f.portal.read = async()=>({orders:orders.slice().reverse()});
+  await f.click('refresh');
+  const shown = () => [...f.app.innerHTML.matchAll(/<h2 class="d-store">([^<]+)<\/h2>/g)].map(m=>m[1]);
+  assert.deepEqual(shown(),['Muldoon','Boniface','Camelot','Lake Otis']);
+  await f.click('done');
+  assert.deepEqual(shown(),['Huffman']);
+  await f.click('open');
+  f.portal.read=async()=>({orders:[]});
+  await f.click('refresh');
+  assert.match(f.app.innerHTML,/No open orders/);
+  assert.doesNotMatch(f.app.innerHTML,/Lake Otis|practice|sample|pilot|<h2 class="d-store"/i);
+  f.portal.read=async()=>({orders:[orders[0]]});
+  await f.click('refresh');
+  assert.deepEqual(shown(),['Muldoon']);
+  assert.equal(f.enabled('order'),true);
+});
 
 test('a partial pick requires a valid total and a reason, then records the exact shortage', async () => {
   const f = await fixture();

@@ -144,7 +144,9 @@ test('the five stores share catalog changes but never orders, corrections or rec
     return saved.data;
   });
   assert(store.has('lake.shared.v1.head'));
-  assert.match(orders[3].id,/^LO-TEST-/);
+  assert.match(orders[3].id,/^LO-[0-9A-F]{8}-[0-9A-F]{4}$/);
+  assert(orders.every(o=>!o.id.includes('TEST')));
+  assert.deepEqual(Array.from(added.data.shops),shops);
   assert.equal(new Set(orders.map(o=>o.id)).size,5);
   for (const [i,shop] of shops.entries()){
     assert.deepEqual(at(shop).data.orders,[orders[i]]);
@@ -259,4 +261,39 @@ test('Barista starts on a fresh picker, makes one request per choice and rejects
   await retry;
   assert.equal(message.textContent,'Try again');
   assert(list.every(b=>!b.disabled));
+});
+
+test('all four deployed headers omit trial labels and both shells format earlier order numbers',()=>{
+  const {staff,office}=project();
+  for (const [server,view] of [[staff,'driver'],[staff,'barista'],[office,'manager'],[office,'admin']]) {
+    const html=server.doGet({parameter:{view}}).html;
+    const header=html.match(/<header[\s\S]*?<\/header>/)[0];
+    assert.doesNotMatch(header.replace(/<[^>]*>/g,' '),/\b(test|pilot|practice)\b|Lake Otis/i);
+    assert.doesNotMatch(header,/<svg/i);
+    assert.doesNotMatch(html.split('<body>')[1].split('<script>')[0],/Test only|retail pilot|Lake Otis|Opening Lake/i);
+    if(view==='admin') continue;
+    const label=vm.runInNewContext(html.match(/orderLabel:(id=>[^\n]+),/)[1]);
+    assert.equal(label('LO-TEST-CA77518A-3F21'),'LO-CA77518A-3F21');
+    assert.equal(label('MULDOON-62E220FF-ABE3'),'MULDOON-62E220FF-ABE3');
+  }
+});
+test('Admin store assignments and Barista visibility agree through catalog changes and submissions',()=>{
+  const {staff,office,at}=project();
+  // Simulate a supplier product carried by only one location.
+  for (const ctx of [staff,office])
+    vm.runInContext("SHARED_TEST_PRODUCTS_.find(p=>p.id==='7').shops=['Camelot']",ctx);
+  const admin=office.sharedAdmin('read',{}).data;
+  assert.deepEqual(Array.from(admin.shops),shops);
+  assert.deepEqual(Array.from(admin.products.find(p=>p.id==='7').shops),['Camelot']);
+  const present=(shop,key)=>at(shop).data[key].some(p=>p.id==='7');
+  assert(present('Camelot','products'));
+  assert(!present('Huffman','products'));
+  assert.equal(at('Huffman','create',signed()).ok,false);
+  assert.equal(at('Camelot','create',signed()).ok,true);
+  const pause=office.sharedAdmin('availability',{requestId:randomUUID(),id:'7',version:'base',active:false,reason:'Seasonal'});
+  assert(pause.ok,pause.error);
+  assert.deepEqual(Array.from(pause.data.products.find(p=>p.id==='7').shops),['Camelot']);
+  assert(present('Camelot','unavailable'));
+  assert(!present('Huffman','unavailable'));
+  assert(!present('Camelot','products'));
 });

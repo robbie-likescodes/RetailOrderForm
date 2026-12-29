@@ -11,15 +11,27 @@ from build_offline_preview import section, literal
 
 from pilot_header import masthead
 
-def build(wordmark=None, admin_domain=''):
+def build(wordmark=None, admin_domain='', all_stores=False):
     admin_domain = admin_domain.strip().lower()
     if admin_domain and not re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}', admin_domain):
         raise ValueError('Use an exact Google Workspace domain without an @ or wildcard')
     catalog = json.loads(source('pilot/catalog.json'))
     ids = {'18','140','295','7','8','425','406'}
-    products = [{k:p[k] for k in ('id','name','category','unit','pack','brand','variant')}
-                for p in catalog['products'] if (admin_domain or p['id'] in ids) and p['active']
-                and p['category'] in catalog['categories'] and 'Lake Otis' in p.get('shops',catalog['shops'])]
+    products = []
+    for product in catalog['products']:
+        if not product['active'] or product['category'] not in catalog['categories']:
+            continue
+        if not admin_domain and product['id'] not in ids:
+            continue
+        stores = product.get('shops', catalog['shops'])
+        if not isinstance(stores, list) or not set(stores).issubset(catalog['shops']):
+            raise ValueError('Check the stores assigned to this product')
+        if not all_stores and 'Lake Otis' not in stores:
+            continue
+        row = {k:product[k] for k in ('id','name','category','unit','pack','brand','variant')}
+        if all_stores and set(stores) != set(catalog['shops']):
+            row['shops'] = stores
+        products.append(row)
     if not admin_domain and (len(products) != len(ids) or {p['id'] for p in products} != ids):
         raise ValueError('Verify the seven test products')
     if not products or len({p['id'] for p in products}) != len(products):

@@ -13,7 +13,7 @@ function linkStores_(props) {
       for (const [key,value] of Object.entries({...snapshot,...chunks})) {
         if (key.startsWith(SHARED_KEY_)) size += value.length;
       }
-      pilotRequire_(size <= 384000,'Test storage full. Existing orders preserved.',507);
+      pilotRequire_(size <= 384000,'Storage is full. Existing orders are safe. Contact the office.',507);
       props.setProperties(chunks,false);
       snapshot = props.getProperties();
     },
@@ -37,7 +37,7 @@ function linkOrders_(storeFor,project = state => state.orders) {
   const orders = [], ids = new Set();
   for (const shop of PILOT_SHOPS_) {
     for (const order of project(storeFor(shop).load())) {
-      pilotRequire_(!ids.has(order.id),'Duplicate pilot order ID. Stop and review.',503);
+      pilotRequire_(!ids.has(order.id),'Duplicate order number. Contact the office.',503);
       ids.add(order.id);
       orders.push(order);
     }
