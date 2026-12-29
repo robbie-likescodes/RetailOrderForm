@@ -187,6 +187,9 @@ html:has(.mg-dialog[open]) {overflow:hidden}
 .mg-record summary {display:flex;align-items:center;margin-top:10px;justify-content:space-between}
 .mg-record summary:after {content:'+';font-size:18px}
 .mg-record details[open] summary:after {content:'−'}
+.mg-signatures figure {margin:10px 0;padding:11px 12px;background:#f2f6f2;border-radius:13px;font-size:14px;overflow-wrap:anywhere}
+.mg-signatures figure svg {display:block;width:min(100%,360px);height:auto;aspect-ratio:10/3;background:#fff;border:1px solid var(--line);border-radius:9px;padding:5px;margin:9px auto 0;color:#173a31}
+@media print {.mg-signatures {display:none}}
 .mg-shell button:disabled {opacity:.48;cursor:default}
 @media (hover:hover) {
  .mg-shell button:hover:not(:disabled):not(.mg-primary,.mg-badge) {background-color:#ecf5ee;color:#134e3d}

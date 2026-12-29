@@ -1,0 +1,83 @@
+"""Build two pinned versions of one standalone pilot with shared Script Properties.
+
+Write only to private build directories. The staff version contains link
+digests, never raw links. Only the company version includes Admin and Manager.
+"""
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+
+from build_offline_preview import literal, section
+from build_pilot_dialog import source
+from build_shared_pilot import build as build_base
+from pilot_header import logo
+
+
+def role_page(roles, wordmark=None):
+    staff = 'barista' in roles
+    styles = {r: source(r+'/styles.css') for r in roles}
+    apps = ',\n'.join(r+':function(Portal,localStorage){\n'+source(r+'/app.js')+'\n}' for r in roles)
+    if re.search(r'</script', apps, re.I):
+        raise ValueError('Unexpected script terminator')
+    suggestions = json.loads(source('pilot/office-requests.json')) if staff else []
+    call = ('run.staffLink(role,token,action,JSON.parse(JSON.stringify(payload)));' if staff
+            else "if(action!=='read') return failed(); run.managerOrders();")
+    start = ("google.script.url.getLocation(loc=>start(String(loc.hash||'').replace(/^#/,'')));" if staff
+             else 'start();')
+    return logo(source('shared-pilot/RolePage.html')
+                .replace('/* BASE_STYLE */',source('shared/branding.css'))
+                .replace('/* ROLE_STYLES */ {}',literal(styles))
+                .replace('/* ROLE_APPS */',apps)
+                .replace('/* OFFICE_REQUESTS */ []',literal(suggestions))
+                .replace('/* CALL_SERVER */',call)
+                .replace('/* START_PAGE */',start),wordmark)
+
+
+def build_roles(domain, owner, tokens, wordmark=None):
+    domain, owner = domain.strip().lower(), owner.strip().lower()
+    if not domain or not re.fullmatch(r'[^@\s]+@'+re.escape(domain), owner):
+        raise ValueError('Set the approved owner address for this Workspace')
+    if (set(tokens) != {'barista','driver'} or len(set(tokens.values())) != 2 or
+            not all(re.fullmatch(r'[A-Za-z0-9_-]{43}', k) for k in tokens.values())):
+        raise ValueError('Supply two distinct, securely generated staff links')
+    digests = {r:base64.urlsafe_b64encode(hashlib.sha256(k.encode()).digest()).decode().rstrip('=')
+               for r,k in tokens.items()}
+    base = build_base(wordmark,admin_domain=domain)
+    server = base['Code.gs']
+    source_server = source('shared-pilot/Server.gs')
+    logic = server.split(source_server)[0]
+    # No domain, manager roster, Google identity or catalog mutation RPC in the staff version.
+    logic = re.sub(r'^const ADMIN_DOMAIN_ = .*?;\n','',logic,flags=re.M)
+    common = (logic + "\nconst SHARED_KEY_ = 'lake.shared.v1.';\n" +
+              section(source_server,'sharedFailure_')+'\n'+source('shared-pilot/LinkCommon.gs'))
+    staff = (common+'\nconst STAFF_DIGESTS_ = '+literal(digests)+';\n'+
+             source('shared-pilot/StaffOrders.gs')+'\n'+source('shared-pilot/StaffLinks.gs'))
+    private = (common+'\nconst ADMIN_DOMAIN_ = '+literal(domain)+';\nconst PILOT_OWNER_ = '+literal(owner)+';\n'+
+               "const SHARED_ROLES_ = ['barista','driver','manager'];\n"+
+               '\n'.join(section(source_server,n) for n in ('sharedIdentity_','adminIdentity_','sharedAdmin'))+
+               '\n'+source('shared-pilot/OfficeLinks.gs'))
+    manifest = json.loads(base['appsscript.json'])
+    manifest['webapp']={'executeAs':'USER_DEPLOYING','access':'ANYONE_ANONYMOUS'}
+    manifest['oauthScopes']=[]
+    return {'staff':{'Code.gs':staff, 'Pilot.html':role_page(('barista','driver'),wordmark),
+                     'appsscript.json':json.dumps(manifest,indent=2)+'\n'},
+            'office':{'Code.gs':private, 'Pilot.html':role_page(('manager',),wordmark),
+                      'Admin.html':base['Admin.html'], 'appsscript.json':base['appsscript.json']}}
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output',type=Path)
+    parser.add_argument('--wordmark',type=Path)
+    args = parser.parse_args()
+    tokens={role:os.environ[role.upper()+'_LINK_KEY'] for role in ('barista','driver')}
+    files=build_roles(os.environ['PILOT_DOMAIN'],os.environ['PILOT_OWNER'],tokens,args.wordmark)
+    for name,entries in files.items():
+        dest=args.output/name
+        dest.mkdir(exist_ok=True,parents=True,mode=0o700)
+        for filename,body in entries.items():
+            (dest/filename).write_text(body,encoding='utf-8')

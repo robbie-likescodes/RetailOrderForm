@@ -161,6 +161,7 @@ html:has(.ba) { background: #f5f6f4; -webkit-text-size-adjust: 100%; }
 .ba .ba-field { display: flex; align-items: center; position: relative; gap: 8px; padding: 10px 13px; min-height: 50px; color: var(--ba-accent); font-size: 14px; font-weight: 600; line-height: 1.25; border-radius: 14px; }
 .ba .ba-field + .ba-field::before { content: ''; position: absolute; top: 25%; bottom: 25%; left: 0; border-left: 1px solid var(--ba-line); }
 .ba .ba-field.ba-fixed { color: var(--ba-ink); }
+.ba .ba-delivery:only-child { grid-column: 1 / -1; }
 .ba .ba-field:not(.ba-fixed)::after { content: ''; width: 6px; height: 6px; border-right: 1.5px solid; border-bottom: 1.5px solid; transform: translateY(-2px) rotate(45deg); margin-left: auto; flex: none; }
 .ba .ba-field svg { width: 18px; color: var(--ba-secondary); }
 .ba .ba-field select { position: absolute; inset: 0; cursor: pointer; width: 100%; height: 100%; opacity: 0; }
@@ -293,6 +294,19 @@ body:has(.ba-sheet[open]), body:has(.ba-dialog[open]) { overflow: hidden; }
 .ba .ba-review-overview { display: grid; gap: 6px; padding-top: 2px; }
 .ba .ba-confirm-late { display: flex; align-items: flex-start; gap: 12px; padding: 15px; min-height: 64px; cursor: pointer; font-weight: 620; }
 .ba .ba-confirm-late input[type=checkbox] { width: 23px; height: 23px; min-height: 23px; flex: none; margin: 1px 0 0; accent-color: var(--ba-accent); }
+.ba .ba-signer { scroll-margin-block: 14px var(--ba-dock-space); }
+.ba .ba-sign-names { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:15px 0 3px; }
+.ba .ba-sign-names label, .ba #signatureLabel { font-size:14px; font-weight:630; }
+.ba .ba-sign-names input { margin-top:6px; padding-inline:10px; font-weight:450; background:#fafbf9; }
+.ba .ba-sign-names input[aria-invalid=true], .ba .ba-sign-panel:has([aria-invalid=true]) { border-color:#a13f29; }
+.ba .ba-signer button { margin-right:-8px; min-width:60px; }
+.ba .ba-sign-panel { position:relative; border:1px solid #cfdbd0; border-radius:14px; background:#fafbf9; }
+.ba .ba-sign-panel::before { content:''; position:absolute; pointer-events:none; left:6%; right:6%; bottom:24%; border-top:1px dashed #c2cec5; }
+.ba .ba-sign-panel span { position:absolute; pointer-events:none; top:44%; width:100%; text-align:center; transform:translateY(-50%); color:var(--ba-secondary); font-size:15px; }
+.ba .ba-sign-panel canvas { position:relative; display:block; width:100%; height:auto; aspect-ratio:10/3; min-height:112px; border-radius:13px; touch-action:none; cursor:crosshair; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; scroll-margin-bottom:var(--ba-dock-space); }
+.ba .ba-signer small { margin-top:8px; }
+@media (min-width:620px) { .ba .ba-sign-panel { max-width:530px; } }
+@media (max-width:340px) { .ba .ba-signer { padding:13px; } }
 .ba .ba-dock { position: sticky; bottom: max(8px, env(safe-area-inset-bottom)); z-index: 4; background: #fffffffa; border: 1px solid #cfdbd0; border-radius: 17px; padding: 9px 9px 9px 16px; box-shadow: 0 4px 18px #162e241a; backdrop-filter: blur(14px); }
 .ba .ba-dock .ba-row { gap: 10px; align-items: center; }
 .ba .ba-dock button { flex: none; min-width: min(52%, 210px); padding: 12px 13px; min-height: 50px; font-size: 15px; }

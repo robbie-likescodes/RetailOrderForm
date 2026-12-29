@@ -3,12 +3,13 @@
   'use strict';
   if (!window.Portal) return;
   const { el, esc, time } = Portal;
-  const key = 'lake-otis.barista.v1.';
+  const signing = Portal.requireSignature === true;
+  const key = signing ? 'lake-otis.barista.signed.v1.' : 'lake-otis.barista.v1.';
   const pageSize = 18;
   let data, products, draft, receipt, pending, view = 'home';
   let category = '', search = '', filters = {}, page = 0, notice = '', busy = false;
   let updated = '', stale = new Set(), editScroll = 0, lastCount = null, notesOpen = false;
-  let catalogState, basketState, previousFilters;
+  let catalogState, basketState, previousFilters, signPad;
   const latest = () => data.orders.find(o => o.shop === data.shop);
   let shortages = new Map(), arrivals = new Map(), unavailable = new Map(), catalogLabels = new Set();
   const prior = () => draft?.order;
@@ -49,8 +50,15 @@
     try { return JSON.parse(localStorage.getItem(storageKey(name))); } catch { return null; }
   };
   let draftTimer, syncing, lastClock, syncError = '';
+  // Shared phones need quantities for recovery, never the previous signer or order history.
+  function recoverableDraft() {
+    if (!signing) return draft;
+    const {staff,order,...copy} = draft;
+    if (order) copy.order = {id:order.id, version:order.version, lines:order.lines.map(({id,qty})=>({id,qty}))};
+    return copy;
+  }
   function remember() {
-    try { localStorage.setItem(storageKey(draftKey()), JSON.stringify(draft)); }
+    try { localStorage.setItem(storageKey(draftKey()), JSON.stringify(recoverableDraft())); }
     catch { Portal.toast('This draft could not be saved on the device. Keep this page open.'); }
   }
   function morningCopy() {
@@ -181,6 +189,8 @@
     `<button type="button" class="${klass}" data-op="${op}" ${id ? `id="${id}"` : ''}>${text}</button>`;
   const label = text => `<div class="ba-label">${esc(text)}</div>`;
   function paint(body, top = true) {
+    signPad?.destroy();
+    signPad = null;
     el.innerHTML = `<div class="ba"><div class="ba-stack ${top ? 'ba-screen' : ''} ${view === 'edit' ? 'edit-screen' : ''}">${body}</div></div>`;
     if (top) {
       window.scrollTo(0, 0);
@@ -343,6 +353,7 @@
     page = 0;
     notice = '';
     if (resume && order && order.version !== prior().version) reconcile(order);
+    else if (resume && order && signing) draft.order = order;
     if (resume && !order && ids().length) category = '_basket';
     checkApproval();
     edit();
@@ -372,7 +383,7 @@
       if (!p || signature(p) !== signature(draft.saved[id])) stale.add(id);
     }
     if (stale.size) category = '_basket';
-    if (!data.staff.includes(draft.staff)) draft.staff = data.staff.length === 1 ? data.staff[0] : '';
+    if (!signing && !data.staff.includes(draft.staff)) draft.staff = data.staff.length === 1 ? data.staff[0] : '';
   }
   function reorderState(line) {
     const {id} = line, p = products.get(id);
@@ -481,12 +492,12 @@
     el.querySelector('#formError').textContent = '';
   }
   function form() {
-    const staff = data.staff.map(s => `<option ${draft.staff === s ? 'selected' : ''} value="${esc(s)}">${esc(s)}</option>`).join('');
-    const identity = data.staff.length === 1;
+    const staff = signing ? '' : data.staff.map(s => `<option ${draft.staff === s ? 'selected' : ''} value="${esc(s)}">${esc(s)}</option>`).join('');
+    const identity = !signing && data.staff.length === 1;
     const person = icon('M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1');
     return `<section class="ba-form" aria-label="Order details">
       <div class="ba-fields">
-        ${!prior() && closed() ? '<div class="ba-field ba-fixed"><span><small>Draft for</small>'+esc(dateShort(nextDay()))+'</span></div>' :
+        ${!prior() && closed() ? '<div class="ba-field ba-fixed"><span><small>Draft for</small>'+esc(dateShort(nextDay()))+'</span></div>' : signing ? '' :
         `<div class="ba-field ${identity ? 'ba-fixed' : ''}">${person}<span><small>${prior() ? 'Corrected by' : 'Placed by'}</small><span id="staffName">${esc(draft.staff || 'Select staff')}</span></span>
           ${identity ? '' : `<select id="staff" required aria-label="${prior() ? 'Corrected by' : 'Placed by'}"><option value="">Select staff</option>${staff}</select>`}
         </div>`}
@@ -833,6 +844,7 @@
     if (badge) badge.textContent = String(n);
   }
   function setQuantity(id,n,fromReminder = false) {
+    if (n !== qty(id)) signPad?.clear(true);
     if (!fromReminder && draft.reorders) delete draft.reorders[id];
     stale.delete(id);
     draft.qty[id] = n;
@@ -905,6 +917,119 @@
           button(review ? 'submit' : 'review', text,'ba-primary', review ? 'submitBtn' : 'reviewBtn')}
       </div></div>`;
   }
+  function signerFields() {
+    return '<section class="ba-card ba-pad ba-signer" aria-labelledby="signTitle">'+
+      '<h2 id="signTitle">'+(prior() ? 'Sign your changes' : 'Sign your order')+'</h2>'+
+      '<div class="ba-sign-names">'+
+        '<label>First name<input id="firstName" type="text" maxlength="50" required autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="next"></label>'+
+        '<label>Last name<input id="lastName" type="text" maxlength="50" required autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"></label>'+
+      '</div>'+
+      '<div class="ba-row"><b id="signatureLabel">Signature</b>'+
+        '<button type="button" class="ba-link" id="clearSignature" aria-label="Clear signature" disabled>Clear</button></div>'+
+      '<div class="ba-sign-panel"><span id="signHint" aria-hidden="true">Sign here</span>'+
+        '<canvas id="signature" width="600" height="180" tabindex="0" aria-labelledby="signatureLabel" aria-describedby="signHelp">Draw a signature here.</canvas></div>'+
+      '<small id="signHelp">Use your finger, a stylus or a mouse.</small></section>';
+  }
+  function mountSignature() {
+    const pad = el.querySelector('#signature');
+    const ink = pad.getContext('2d');
+    const clearButton = el.querySelector('#clearSignature');
+    const hint = el.querySelector('#signHint');
+    const error = el.querySelector('#formError');
+    // A fixed coordinate space survives rotation. Bound the number of samples
+    // sent to Google even if a high-frequency stylus generates thousands.
+    let strokes = [], pointer = null;
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(draw) : null;
+    function draw() {
+      const {width,height} = pad.getBoundingClientRect();
+      if (!width || !height) return;
+      const ratio = Math.min(window.devicePixelRatio || 1,3);
+      const w = Math.round(width*ratio), h = Math.round(height*ratio);
+      if (pad.width!==w || pad.height!==h) { pad.width=w; pad.height=h; }
+      ink.setTransform(w/600,0,0,h/180,0,0);
+      ink.clearRect(0,0,600,180);
+      ink.lineWidth = 2.4 * 600/width;
+      ink.lineCap = ink.lineJoin = 'round';
+      ink.strokeStyle = '#133c32';
+      for (const points of strokes) {
+        ink.beginPath();
+        ink.moveTo(...points[0]);
+        if (points.length===1) ink.lineTo(...points[0]);
+        for (let i=1; i<points.length; i++) ink.lineTo(...points[i]);
+        ink.stroke();
+      }
+      clearButton.disabled = !strokes.length;
+      hint.hidden = !!strokes.length;
+    }
+    function record(e) {
+      if (e.pointerId !== pointer) return;
+      const rect = pad.getBoundingClientRect();
+      const scale = (n,length,extent)=>Math.round(Math.min(1,Math.max(0,n/length))*extent);
+      const x = scale(e.clientX-rect.left,rect.width,600);
+      const y = scale(e.clientY-rect.top,rect.height,180);
+      const line = strokes[strokes.length-1], last = line[line.length-1];
+      if (last && last[0]===x && last[1]===y) return;
+      line.push([x,y]);
+      if (strokes.reduce((s,p)=>s+p.length,0)>400) {
+        strokes = strokes.map(p=>p.length<=4 ? p : p.filter((_,i)=>i%2===0 || i===p.length-1));
+      }
+      draw();
+    }
+    pad.onpointerdown = e=>{
+      if (busy || pointer!==null || e.button!==0) return;
+      e.preventDefault();
+      if (strokes.length>=24) return Portal.toast('Signature full. Tap Clear to start again.');
+      error.textContent = '';
+      pad.removeAttribute('aria-invalid');
+      pointer = e.pointerId;
+      pad.setPointerCapture(pointer);
+      strokes.push([]);
+      record(e);
+    };
+    pad.onpointermove = record;
+    pad.onpointerup = e=>{ if (e.pointerId===pointer) { record(e); pointer=null; } };
+    pad.onpointercancel = pad.onlostpointercapture = e=>{
+      if (e.pointerId===pointer) { pointer=null; strokes.pop(); draw(); }
+    };
+    function clear(changed = false) {
+      if (!strokes.length) return;
+      strokes = [];
+      pointer = null;
+      draw();
+      if (changed) Portal.toast('Quantities changed. Please sign again.');
+    }
+    clearButton.onclick = ()=>{ clear(); pad.focus({preventScroll:true}); };
+    resize?.observe(pad);
+    draw();
+    return {
+      clear,
+      destroy(){ resize?.disconnect(); strokes=[]; },
+      read(){ return strokes.map(line=>line.map(p=>p.slice())); },
+      valid(){
+        return pointer===null && strokes.some(line=>{
+          const x = line.map(p=>p[0]), y = line.map(p=>p[1]);
+          return line.length>=3 && Math.max(...x)-Math.min(...x)+Math.max(...y)-Math.min(...y)>=12;
+        });
+      }
+    };
+  }
+  const signerName = id => el.querySelector('#'+id).value.trim().normalize('NFC').replace(/\s+/g,' ');
+  function signerError() {
+    function fail(field,text) {
+      field.setAttribute('aria-invalid','true');
+      field.focus({preventScroll:true});
+      field.scrollIntoView({block:'center'});
+      return text;
+    }
+    if (!signPad) return 'Open review and sign before submitting.';
+    for (const [id,label] of [['firstName','first name'],['lastName','last name']]) {
+      const value = signerName(id);
+      if (!/\p{L}/u.test(value) || !/^[\p{L}\p{M} .’‘'ʼ‐‑-]+$/u.test(value) || Array.from(value).length>50)
+        return fail(el.querySelector('#'+id),'Enter your '+label+'.');
+    }
+    if (!signPad.valid()) return fail(el.querySelector('#signature'),'Draw your signature before submitting.');
+    return '';
+  }
   function review() {
     view = 'review';
     if (!prior()) draft.date=Portal.day();
@@ -913,7 +1038,7 @@
     paint(`${header(prior() ? 'Preview changes' : keepDraft ? 'Review draft' : 'Review order')}
       ${prior()?.departedAt ? '<div class="ba-notice ba-warn">Driver left at '+esc(time(prior().departedAt))+'.</div>' : ''}
       <div class="ba-card ba-pad ba-review-meta">
-        <div class="ba-row"><div><b>${esc(keepDraft ? 'Morning shift' : draft.staff)}</b><small>${esc(dateText(keepDraft ? nextDay() : draft.date))}</small></div>
+        <div class="ba-row"><div><b>${esc(keepDraft ? 'Morning shift' : signing ? data.shop : draft.staff)}</b><small>${esc(dateText(keepDraft ? nextDay() : draft.date))}</small></div>
         ${button('back','Edit items','ba-link','editBtn')}</div>
         ${prior() ? '' : '<div class="ba-sub ba-delivery-summary"><b>'+deliveryTitle+'</b> <span>'+deadline+'</span></div>'}
         ${draftStatus()}
@@ -923,16 +1048,18 @@
       ${prior() ? '<p class="ba-sub">Only changes will be sent to the driver.</p>' : ''}</div>
       <div class="ba-list" id="reviewLines">${rows(list)}</div>
       ${prior()?.departedAt ? '<label class="ba-confirm-late ba-notice ba-warn"><input type="checkbox" id="lateConfirmed"><span>I understand the driver has left and my additions may miss this delivery.</span></label>' : ''}
+      ${signing && !keepDraft ? signerFields() : ''}
       ${dock(keepDraft)}`);
+    if (signing && !keepDraft) signPad = mountSignature();
     count();
   }
   const invalidQty = () => el.querySelector('input[type=number]:invalid');
-  function validation() {
+  function validation(checkSigner = true) {
     if (invalidQty()) {
       invalidQty().focus();
       return 'Check the marked quantity.';
     }
-    if ((prior() || !closed()) && !data.staff.includes(draft.staff)) { el.querySelector('#staff')?.focus(); return 'Select a staff member.'; }
+    if (!signing && (prior() || !closed()) && !data.staff.includes(draft.staff)) { el.querySelector('#staff')?.focus(); return 'Select a staff member.'; }
     if (stale.size) return 'Resolve changed products under In order.';
     const size = ids().filter(id => qty(id)).length;
     if (!size && !prior() && !(closed() && draft.notes.trim())) return 'Select at least one product.';
@@ -941,6 +1068,7 @@
     if (view === 'review' && prior()?.departedAt && !el.querySelector('#lateConfirmed').checked) {
       return 'Confirm the late change before saving.';
     }
+    if (signing && checkSigner && view==='review' && (prior() || !closed())) return signerError();
     return '';
   }
   async function refresh() {
@@ -966,6 +1094,7 @@
       if (!current || current.id !== latest()?.id) return home('A newer order exists. Reopen corrections for the latest order.');
       if (current.completedAt) return saved(current);
       if (current.version !== prior().version) reconcile(current);
+      else if (signing) draft.order = current;
     }
     checkApproval();
     if (stale.size) { search = ''; filters = {}; page = 0; }
@@ -977,8 +1106,9 @@
   function retryScreen() {
     view = 'pending';
     paint(`${header('Confirmation pending', false)}
-      ${warn('Your order may already be saved. Retry the same request to check its receipt. It will not create a second order.')}
-      <div class="ba-card ba-pad ba-order-card"><b>${esc(pending.payload.staff)}</b><small>${esc(dateText(draft.date))} · ${itemCount(pending.payload.items.length)}</small></div>
+      ${warn(signing ? 'We couldn’t confirm the save. Check for a receipt before signing again.' :
+        'Your order may already be saved. Retry the same request to check its receipt. It will not create a second order.')}
+      <div class="ba-card ba-pad ba-order-card"><b>${esc(signing ? data.shop : pending.payload.staff)}</b><small>${esc(dateText(draft.date))} · ${itemCount(signing ? pending.itemCount : pending.payload.items.length)}</small></div>
       ${button('retry','Check confirmation','ba-primary','retryBtn')}`);
   }
   function confirmAction(title, message, accept, destructive = false) {
@@ -1005,6 +1135,7 @@
     Portal.toast('Draft saved for morning. Review and submit it then.');
   }
   async function submit() {
+    let signedRequest;
     if (!pending) {
       const existing = get('pending');
       if (existing) {
@@ -1022,20 +1153,33 @@
         Portal.toast('The day changed. Review today’s order before submitting.');
         return;
       }
+      if (signing) {
+        const error = signerError();
+        if (error) { el.querySelector('#formError').textContent = error; return; }
+      }
       const payload = {
-        requestId: Portal.id(), staff: draft.staff,
+        requestId: Portal.id(), ...(signing ? {} : {staff:draft.staff}),
         items: (prior() ? changed() : ids()).map(id => ({id, qty: qty(id)})),
         ...(prior() ? { orderId: prior().id, version: prior().version, lateConfirmed: !!prior().departedAt } :
           {date: draft.date, notes: draft.notes, ...(draft.draftVersion ? {draftVersion:draft.draftVersion} : {})})
       };
-      const attempt = { action: prior() ? 'correct' : 'create', payload, draft };
+      const action = prior() ? 'correct' : 'create';
+      // Keep the signed request only for this send. After a lost response,
+      // ask for the receipt by ID instead of storing or replaying a signature.
+      if (signing) signedRequest = {...payload,firstName:signerName('firstName'),
+        lastName:signerName('lastName'),signature:signPad.read()};
+      const attempt = signing ?
+        {action,payload:{requestId:payload.requestId},itemCount:payload.items.length,draft:recoverableDraft()} :
+        {action,payload,draft};
       try { localStorage.setItem(storageKey('pending'), JSON.stringify(attempt)); }
       catch { return Portal.toast('Check device storage before sending. Nothing was sent.'); }
       pending = attempt;
     }
     let order;
     try {
-      order = await Portal.send(pending.action, pending.payload);
+      order = signing && !signedRequest ?
+        await Portal.send('checkSubmission',pending.payload) :
+        await Portal.send(pending.action,signedRequest || pending.payload);
       if (pending.action === 'create' && order?.draftSaved) {
         data.morningDraft = order.morningDraft;
         data.orderingClosed = true;
@@ -1047,8 +1191,21 @@
       if (!order?.id || order.shop !== data.shop) throw new Error('Missing receipt');
     } catch (e) {
       if (!e.status || e.status >= 500) return retryScreen();
+      if (signing && !signedRequest && e.status !== 404 && e.status !== 409) {
+        retryScreen();
+        return Portal.toast(e.message);
+      }
       pending = null;
       localStorage.removeItem(storageKey('pending'));
+      if (signing && !signedRequest) {
+        // Reload the server order before showing a correction's history.
+        await refresh();
+        if (e.status===404 && draft && !stale.size && (prior() || !closed()) && !notice && !syncError) {
+          review();
+          return Portal.toast('No receipt found. Check the quantities and sign again.');
+        }
+        return Portal.toast(e.message);
+      }
       if (e.status === 409 || e.status === 422) {
         edit();
         await refresh();
@@ -1116,6 +1273,11 @@
   }
   el.addEventListener('input', e => {
     const t = e.target;
+    if (t.id === 'firstName' || t.id === 'lastName') {
+      t.removeAttribute('aria-invalid');
+      el.querySelector('#formError').textContent = '';
+      return;
+    }
     if (t.matches('input[type=number]')) return change(t.closest('[data-product]'),t.value);
     if (t.id === 'productSearch') {
       if (invalidQty()) { t.value = search; return invalidQty().focus(); }
@@ -1133,6 +1295,12 @@
     if (e.target.matches('input[type=number]')) e.target.select();
   });
   el.addEventListener('keydown',e => {
+    const t=e.target;
+    if (e.key==='Enter' && (t.id==='firstName' || t.id==='lastName')) {
+      e.preventDefault();
+      el.querySelector(t.id==='firstName' ? '#lastName' : '#signature').focus();
+      return;
+    }
     if (e.key === 'Enter' && e.target.matches('#productSearch,input[type=number]')) {
       e.preventDefault();
       if (e.target.validity.valid) e.target.blur();
@@ -1141,7 +1309,7 @@
   el.addEventListener('change', e => {
     const t = e.target;
     if (t.id === 'lateConfirmed') {
-      el.querySelector('#formError').textContent = t.checked ? validation() : '';
+      el.querySelector('#formError').textContent = t.checked ? validation(false) : '';
       return;
     }
     if (t.id === 'staff') {
@@ -1238,7 +1406,7 @@
     if (op === 'refresh') return run(refresh,b,'Refreshing…');
     if (op === 'retry') return run(submit,b,'Checking…');
     if (op === 'review' || op === 'submit' || op === 'save-morning') {
-      const msg = validation();
+      const msg = validation(op==='submit');
       el.querySelector('#formError').textContent = msg;
       if (msg) return;
       if (op === 'save-morning') return run(finishDraft,b,'Saving…');

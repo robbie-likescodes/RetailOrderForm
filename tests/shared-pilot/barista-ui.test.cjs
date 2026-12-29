@@ -37,13 +37,29 @@ function node() {
     closest(){return null},getBoundingClientRect(){return {top:0,bottom:0,height:0}},
     scrollIntoView(){},matches(){return false}};
 }
-async function fixture({orders=[],staff=[person],products=catalog,send,officeRequests,server={},timers,
+async function fixture({orders=[],staff=[person],products=catalog,send,officeRequests,server={},timers,requireSignature=false,
   clock=()=> '2026-12-28T15:00:00Z'}={}) {
   const container=node(), parts=new Map(), storage=new Map(), calls=[], messages=[];
+  if (requireSignature) {
+    let html='';
+    Object.defineProperty(container,'innerHTML',{get:()=>html,set:v=>{
+      html=v;
+      for (const id of ['firstName','lastName','signature','clearSignature','signHint']) parts.delete('#'+id);
+    }});
+  }
   const doc={activeElement:null,createElement:()=>node(),addEventListener(){}};
   container.querySelector = k => {
     if (k === 'input[type=number]:invalid') return null;
-    if (!parts.has(k)) {const part=node(); if(k.startsWith('#'))part.id=k.slice(1);parts.set(k,part)}
+    if (!parts.has(k)) {
+      const part=node();
+      if(k.startsWith('#'))part.id=k.slice(1);
+      if(k==='#signature') {
+        part.getBoundingClientRect=()=>({left:15,top:22,width:300,height:90});
+        part.setPointerCapture=id=>{part.captured=id};
+        part.getContext=()=>({setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){}});
+      }
+      parts.set(k,part);
+    }
     return parts.get(k);
   };
   container.querySelectorAll=()=>[];
@@ -55,7 +71,7 @@ async function fixture({orders=[],staff=[person],products=catalog,send,officeReq
     scrollTo(x,y){ctx.scrollY=typeof x==='object'?x.top:y},
     requestAnimationFrame(fn){fn();return 1},cancelAnimationFrame(){},
     matchMedia:()=>({matches:true}),setTimeout,clearTimeout,...timers,
-    Portal:{el:container,officeRequests,esc:escape,time:()=> 'Dec 28, 9:00 AM',day:()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Anchorage'}).format(new Date(clock())),
+    Portal:{el:container,officeRequests,requireSignature,esc:escape,time:()=> 'Dec 28, 9:00 AM',day:()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Anchorage'}).format(new Date(clock())),
       id:randomUUID,
       read: async()=>JSON.parse(JSON.stringify(data)),
       send:async(a,p)=>{calls.push(JSON.parse(JSON.stringify({a,p})));if(send)return send(a,p,calls);return makeOrder()},
@@ -883,4 +899,126 @@ test('an admin pause during after-hours autosave keeps all other pending quantit
   await pauseTyping();
   assert.deepEqual(f.calls[1].p.items,[{id:'7',qty:2}]);
   assert.equal(f.ui.state().draft.unsynced,false);
+});
+
+function stroke(f,points=[[5,7],[61,54],[109,11]]) {
+  const pad=f.parts.get('#signature');
+  const pointer=([x,y])=>({button:0,pointerId:13,clientX:x+15,clientY:y+22,preventDefault(){}});
+  pad.onpointerdown(pointer(points[0]));
+  assert.equal(pad.captured,13);
+  for (const p of points.slice(1)) pad.onpointermove(pointer(p));
+  pad.onpointerup(pointer(points.at(-1)));
+}
+async function sign(f) {
+  await f.field('firstName','  Zoë  ');
+  await f.field('lastName','O’Neill-Jones');
+  stroke(f);
+}
+async function reviewWithSignature(options={},mode='new') {
+  const f=await fixture({requireSignature:true,staff:[],...options});
+  await f.click(mode);
+  assert.doesNotMatch(f.container.innerHTML,/staffName|Select staff|firstName|id="signature"/);
+  f.ui.change(f.article('7'),2,true);
+  await f.click('review');
+  assert.match(f.container.innerHTML,/First name/);
+  assert.match(f.container.innerHTML,/Last name/);
+  assert.match(f.container.innerHTML,/canvas id="signature"/);
+  return f;
+}
+test('no-login ordering asks for first and last name and a real stroke only on final review',async()=>{
+  const f=await reviewWithSignature();
+  await f.click('submit');assert.match(f.parts.get('#formError').textContent,/first name/);
+  await f.field('firstName','Zoë');
+  await f.field('lastName','123');
+  await f.click('submit');assert.match(f.parts.get('#formError').textContent,/last name/);
+  await f.field('lastName','O’Neill-Jones');
+  stroke(f,[[1,1],[2,2],[3,3]]);
+  stroke(f,[[99,90]]);
+  await f.click('submit');assert.match(f.parts.get('#formError').textContent,/signature/);
+  assert.equal(f.calls.length,0);
+  f.parts.get('#clearSignature').onclick();
+  await sign(f);
+  await f.click('submit');
+  assert.equal(f.calls.length,1);assert.equal(f.calls[0].a,'create');
+  const p=f.calls[0].p;
+  assert(!('staff' in p));assert.equal(p.firstName,'Zoë');assert.equal(p.lastName,'O’Neill-Jones');
+  assert.deepEqual(p.signature,[[[10,14],[122,108],[218,22]]]);
+  assert.equal(f.ui.state().view,'saved');
+});
+test('changing quantities, clearing the pad or leaving review invalidates a signature',async()=>{
+  const f=await reviewWithSignature();
+  await sign(f);
+  assert.equal(f.ui.validation(),'');
+  f.ui.change(f.article('7'),3,true);
+  assert.match(f.ui.validation(),/signature/);
+  assert.doesNotMatch([...f.storage.values()].join(''),/Zoë|Neill|signature/);
+  stroke(f);f.parts.get('#clearSignature').onclick();
+  assert.match(f.ui.validation(),/signature/);
+  stroke(f);
+  await f.click('back');await f.click('review');
+  assert.match(f.ui.validation(),/first name/);
+  assert(f.parts.get('#clearSignature').disabled);
+});
+test('signed corrections after closing keep identities off the device and recover by receipt only',async()=>{
+  const order=makeOrder();
+  const f=await reviewWithSignature({orders:[order],clock:()=> '2026-12-29T00:00:01Z',
+    send:async action=>{if(action==='correct')throw Error('offline');return makeOrder({version:2,revision:2});}},'correct');
+  await sign(f);
+  await f.click('submit');
+  assert.equal(f.ui.state().view,'pending');
+  assert.equal(f.calls[0].a,'correct');
+  assert.equal(f.calls[0].p.orderId,order.id);
+  assert.doesNotMatch([...f.storage.values()].join(''),/Zoë|Neill|Test Barista|signature|firstName|lastName|actor|events/);
+  await f.ui.open();
+  await f.click('retry');
+  assert.deepEqual(f.calls[1],{a:'checkSubmission',p:{requestId:f.calls[0].p.requestId}});
+  assert.equal(f.ui.state().view,'saved');
+  assert.equal(f.calls.length,2);
+});
+test('an unconfirmed signed request without a receipt needs a fresh signature and preserves items',async()=>{
+  const f=await reviewWithSignature({send:async action=>{
+    if(action==='checkSubmission') throw Object.assign(Error('Missing'),{status:404});
+    throw Error('lost response');
+  }});
+  await sign(f);await f.click('submit');
+  await f.ui.open();await f.click('retry');
+  assert.equal(f.ui.state().view,'review');
+  assert.equal(f.ui.state().draft.qty['7'],2);
+  await f.click('submit');assert.match(f.parts.get('#formError').textContent,/first name/);
+  assert.equal(f.calls.length,2);
+});
+test('an unsigned morning draft can be saved after closing and never includes identity fields',async()=>{
+  const f=await fixture({requireSignature:true,staff:[],clock:()=> '2026-12-29T00:00:00Z',send:(_,p)=>draftResponse(p)});
+  await f.click('new');f.ui.change(f.article('7'),2,true);
+  await f.click('review');
+  assert.doesNotMatch(f.container.innerHTML,/firstName|lastName|signature|Select staff/);
+  await f.click('save-morning');
+  assert.equal(f.calls[0].a,'saveDraft');
+  assert.deepEqual(Object.keys(f.calls[0].p).sort(),['draftVersion','items','notes','requestId']);
+  assert.equal(f.calls.length,1);
+});
+test('a review left open across 3 PM stores only quantities and notes',async()=>{
+  let now='2026-12-28T23:59:59Z';
+  const f=await reviewWithSignature({clock:()=>now,send:(_,p)=>draftResponse(p)});
+  await sign(f);
+  now='2026-12-29T00:00:00Z';await f.click('submit');
+  assert.equal(f.calls[0].a,'saveDraft');
+  assert.doesNotMatch(JSON.stringify(f.calls),/Zoë|Neill|signature/);
+});
+test('a detailed signature stays inside the transport bounds and a double tap sends once',async()=>{
+  let finish;
+  const result=new Promise(resolve=>finish=resolve);
+  const f=await reviewWithSignature({send:()=>result});
+  await sign(f);
+  stroke(f,Array.from({length:805},(_,i)=>[i*.5,Math.sin(i)*95]));
+  for(let i=0;i<26;i++)stroke(f);
+  const taps=Promise.all([f.click('submit'),f.click('submit')]);
+  await new Promise(setImmediate);
+  assert.equal(f.calls.length,1);
+  const ink=f.calls[0].p.signature;
+  assert.equal(ink.length,24);
+  assert(ink.flat().length<=400);
+  assert(ink.flat().every(([x,y])=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&x<=600&&y>=0&&y<=180));
+  finish(makeOrder());await taps;
+  assert.equal(f.ui.state().view,'saved');
 });

@@ -1,11 +1,66 @@
 # Shared Lake Otis rehearsal
 
-This is the next step after the original owner's rehearsal. Use a **new
-standalone Apps Script project** (not the original spreadsheet's bound script).
-The basic test uses seven catalog items and fictional orders. There is no
-spreadsheet ID, live order import, email, network access or accounting action.
+## Current pilot with separate links
 
-## Google Admin pilot
+Use one isolated standalone Apps Script project for fictional Lake Otis
+orders. Its two pinned versions share the same Script Properties, script
+lock and pilot catalog. There is no live order import, email or accounting
+action. Keep the original spreadsheet's bound script separate.
+
+Set `PILOT_DOMAIN` and `PILOT_OWNER` (the owner's full company email) in a
+private environment. Supply `BARISTA_LINK_KEY` and `DRIVER_LINK_KEY` there as
+two independent 32-byte random values encoded as unpadded base64url. Keep
+keys, whole links, generated files, real identities and orders out of Git.
+
+```sh
+python3 -B tools/build_role_links.py /path/to/private-folder
+node --test tests/shared-pilot/*.test.cjs
+```
+
+An optional `--wordmark PATH` embeds the approved private image.
+
+1. Install only the staff folder's Code.gs, Pilot.html and appsscript.json.
+   Pin this version to the staff web app. It runs as the deployer with
+   anonymous access and no Google OAuth scopes. Only staff link digests go
+   into the build. Each request must match the correct role key.
+2. In that same project install the office folder's replacements and
+   Admin.html. Pin this version to the office web app. Use the accessing
+   user, domain-only access and the Google email identity scope. Keep the
+   editor on the office version. Never deploy office code to the staff URL.
+3. Repeat these two steps when updating both builds. Keep the existing
+   deployment IDs and Script Properties. Retire obsolete role pickers.
+   To revoke a leaked staff link, replace its key, rebuild, update the staff
+   deployment and distribute the replacement only to the affected role.
+
+| Link pattern | Access |
+| --- | --- |
+| `STAFF_URL?view=barista#BARISTA_LINK_KEY` | Anyone with this complete link can create and correct Lake Otis orders. |
+| `STAFF_URL?view=driver#DRIVER_LINK_KEY` | Anyone with this complete link can pick and deliver Lake Otis orders. |
+| `OFFICE_URL?view=manager` | The signed-in owner or a company account with the manager role can review orders and signatures. |
+| `OFFICE_URL?view=admin` | Any signed-in account in the exact company domain can manage pilot products. |
+
+Use the actual values of the placeholders and preserve the fragment after
+`#` when copying the private staff links. A name and drawing record who
+claimed the order. They do not authenticate an individual's identity.
+
+### Check the current pilot
+
+Open each staff link on a different device. Check for direct entry without
+a Google prompt. Confirm that switching the view with the same key gives
+no access. Use fictional data. Check that submitting requires a first name,
+last name and drawn signature. Verify one receipt on a retry, a fresh
+signature for a correction, the revised pick on Driver and both signed
+revisions on Manager. Only Manager receives the drawings. Check that new
+orders started after the 3 PM Anchorage cutoff stay unsigned drafts until
+the opener reviews and submits. Confirm that a paused product in Admin
+appears unavailable in Barista search.
+
+## Earlier single-deployment builds
+
+The following sections document the previous Google-only rehearsal and
+its tests. Use the two-version instructions above for the current pilot.
+
+### Earlier Google Admin pilot
 
 Build the private version with `tools/build_shared_pilot.py OUTPUT --admin-domain example.test`,
 substituting the approved Workspace domain outside the public repository.

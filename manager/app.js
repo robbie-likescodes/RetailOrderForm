@@ -587,6 +587,42 @@ function managerReportTools() {
     }).join('');
   }
 
+  // Render only validated points. The server returns these records solely
+  // in the authenticated manager response, separate from order events.
+  function signaturePath(strokes) {
+    if (!Array.isArray(strokes) || !strokes.length || strokes.length>24) return '';
+    let path='', count=0;
+    for (const stroke of strokes) {
+      if (!Array.isArray(stroke) || !stroke.length || (count+=stroke.length)>400) return '';
+      for (const [index,point] of stroke.entries()) {
+        if (!Array.isArray(point) || point.length!==2) return '';
+        const [x,y]=point;
+        if (!Number.isInteger(x) || x<0 || x>600 || !Number.isInteger(y) || y<0 || y>180) return '';
+        path+=(index?'L':'M')+x+' '+y;
+      }
+      if (stroke.length===1) path+='h0';
+    }
+    return count>=3 ? path : '';
+  }
+  function signatures(order) {
+    if (sample || !Array.isArray(order.signatures) || !order.signatures.length) return '';
+    const signed=order.signatures.map(s=>{
+      const path=signaturePath(s?.signature);
+      if (!path || !Number.isSafeInteger(s.revision) || s.revision<1 ||
+          typeof s.firstName!=='string' || typeof s.lastName!=='string') {
+        return '<p class="mg-muted">Signature unavailable</p>';
+      }
+      const name=esc(s.firstName+' '+s.lastName);
+      const title=s.revision===1?'Original order':'Correction · Rev '+s.revision;
+      const at=typeof s.at==='string' && Number.isFinite(Date.parse(s.at)) ? s.at : null;
+      return `<figure><figcaption><b>${name}</b><small>${title} · ${stamp(at)}</small></figcaption>
+        <svg viewBox="0 0 600 180" role="img" aria-label="Signature of ${name}">
+          <path d="${path}" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg></figure>`;
+    });
+    return `<details class="mg-signatures"><summary>${plural(signed.length,'signature')}</summary>${signed.join('')}</details>`;
+  }
+
   function trace({item,shop,order:orderId,parent},pageNumber=1) {
     const group = model.groups.find(g => g.item.id === item);
     if (!group) return;
@@ -605,6 +641,7 @@ function managerReportTools() {
         <div class="mg-facts"><span>Original <b>${fmt(line.original)}</b></span>${facts(line)}</div>
         <small>${esc(product(line))} · ${esc(subtitle(line))}${line.qty === 0 ? ' · Canceled' : ''}</small>
         ${flags(rest)}
+        ${signatures(order)}
         <details ${rows.length===1?"open":""}><summary>Order timeline</summary><ol class="mg-timeline">${timeline(order,line)}</ol></details>
       </article>`).join('');
     const controls=rows.length>6?`<div class="mg-between">

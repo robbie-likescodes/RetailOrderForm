@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Lake Otis pilot</title>
+<style>
+/* BASE_STYLE */
+.pilot-top{background:#fff;border-bottom:1px solid #e0e6df}
+.pilot-inner{width:min(100%,756px);margin:auto;min-height:60px;padding:9px 17px;display:flex;align-items:center;gap:14px}
+.pilot-inner img{width:138px;height:auto;max-width:42%}
+.pilot-wordmark{font:600 italic 18px Georgia,serif}
+#role{padding-left:14px;color:#173e32;font-weight:650;font-size:15px;line-height:1.5;border-left:1px solid #dce5de}
+.pilot-tag{font-size:11px;font-weight:650;color:#855022;background:#fff3dc;line-height:1;padding:7px 10px;border-radius:18px;margin-left:auto}
+.opening{max-width:520px;margin:55px auto;text-align:center;padding:20px;color:#54655d}
+.opening button{margin-top:14px;color:#145445}
+#app .ba{--ba-sticky-top:0px}
+@media(max-width:380px){.pilot-inner{padding-inline:12px;min-height:52px;gap:9px}.pilot-inner img{max-width:39%}#role{font-size:14px;padding-left:9px}.pilot-tag{padding:6px 8px}}
+@media print{.pilot-top{display:none}}
+</style>
+<style id="pageStyle"></style>
+</head>
+<body>
+<header class="pilot-top"><div class="pilot-inner"><span class="pilot-wordmark">Caffé D’arte</span><span id="role"></span><span class="pilot-tag">Test only</span></div></header>
+<main id="app"><section class="opening" role="status"><p id="openingText">Opening Lake Otis…</p><button id="reopen" hidden>Try again</button></section></main>
+<div id="notice" role="status" hidden></div>
+<script>
+(() => {
+  'use strict';
+  const role="__PILOT_VIEW__";
+  const styles=/* ROLE_STYLES */ {};
+  const apps={/* ROLE_APPS */};
+  const officeRequests=/* OFFICE_REQUESTS */ [];
+  const label=role[0].toUpperCase()+role.slice(1);
+  document.getElementById('role').textContent=label;
+  const el=document.getElementById('app'), notice=document.getElementById('notice');
+  const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Anchorage',year:'numeric',month:'2-digit',day:'2-digit'});
+  const stamp=new Intl.DateTimeFormat('en-US',{timeZone:'America/Anchorage',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
+  let timer;
+  function toast(text){
+    notice.textContent=text;notice.hidden=false;clearTimeout(timer);
+    timer=setTimeout(()=>notice.hidden=true,4600);
+  }
+  function deviceDrafts(){
+    const key='lake.otis.links.v1.'+role+'.';
+    try {
+      const store=window.localStorage;
+      store.setItem(key+'probe','1');store.removeItem(key+'probe');
+      return {getItem:k=>store.getItem(key+k),setItem:(k,v)=>store.setItem(key+k,v),removeItem:k=>store.removeItem(key+k)};
+    } catch {
+      // Some mobile browsers block storage inside Google's app frame.
+      if(role==='barista')toast('Keep this tab open until your order or morning draft is confirmed.');
+      const memory=new Map();
+      return {getItem:k=>memory.get(k)??null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)};
+    }
+  }
+  function rpc(token,action='read',payload={}){
+    return new Promise((resolve,reject)=>{
+      const timeout=setTimeout(()=>reject(Error('No confirmation yet. Check your connection and retry.')),45000);
+      const failed=()=>{clearTimeout(timeout);reject(Error('Could not connect. Please try again.'));};
+      const run=google.script.run.withFailureHandler(failed).withSuccessHandler(result=>{
+        clearTimeout(timeout);
+        if(result?.ok)return resolve(result.data);
+        reject(Object.assign(Error(result?.error||'Unable to confirm. Please try again.'),{status:result?.status}));
+      });
+      /* CALL_SERVER */
+    });
+  }
+  const retry=document.getElementById('reopen');
+  async function start(token) {
+    retry.hidden=true;
+    document.getElementById('openingText').textContent='Opening Lake Otis…';
+    let initial;
+    try {initial=await rpc(token);}
+    catch(error){
+      document.getElementById('openingText').textContent=error.message;
+      retry.hidden=error.status===403;
+      retry.onclick=()=>start(token);
+      return;
+    }
+    const screen={
+      el,toast,requireSignature:role==='barista',officeRequests,
+      driverDrafts:role==='driver'?new Map():undefined,
+      esc:v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])),
+      id:()=>crypto.randomUUID(),day:()=>day.format(new Date()),time:iso=>iso?stamp.format(new Date(iso)):'—',
+      read:async()=>{if(!initial)return rpc(token);const next=initial;initial=null;return next;},
+      send:(op,payload)=>rpc(token,op,payload)
+    };
+    document.getElementById('pageStyle').textContent=styles[role];
+    window.Portal=screen;
+    apps[role](screen,deviceDrafts());
+  }
+  /* START_PAGE */
+})();
+</script>
+</body>
+</html>

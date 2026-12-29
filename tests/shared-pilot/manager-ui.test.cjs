@@ -97,8 +97,8 @@ async function screen(orders,{pilot=false,example=false}={}) {
     assert.ok(row,'Expected a comparison row for '+shop);
     return text(row.match(/<span class="mg-amount">([^<]*)<\/span>/)[1]);
   }
-  async function csv(){
-    click({},'export-current');
+  async function csv(kind='current'){
+    click({},'export-'+kind);
     const {file,blob}=downloads.at(-1);
     return {file,rows:(await blob.text()).split('\r\n').slice(1)};
   }
@@ -189,6 +189,7 @@ test('a shop drill traces the corrected order exactly once, keeping shortages an
   ui.click({item:'376',shop:'Lake Otis',parent:'drill'});
   assert.equal(ui.node('mg-dialog').open,true);
   const detail=text(ui.details());
+  assert.doesNotMatch(ui.details(),/mg-signatures/);
   assert.match(detail,/CORRECTED/);
   assert.match(detail,/Original 6 Ordered 4 Picked 3 Delivered 3 Net short 1/);
   assert.match(detail,/1 short at pick Out of stock/);
@@ -200,6 +201,47 @@ test('a shop drill traces the corrected order exactly once, keeping shortages an
   assert.match(text(ui.body()),/Net short 1/);
   ui.click({mode:'2'});
   assert.match(text(ui.body()),/1 × 1 Liter short/);
+});
+
+test('signed orders show a collapsed signature history only inside order details and outside both exports',async()=>{
+  const o=order('SIGNED','Lake Otis',[['376',3]]);
+  o.revision=2;
+  o.signatures=[
+    {firstName:'Alex',lastName:'Sample',revision:1,at:o.createdAt,signature:[[[1,2],[300,160],[600,180]],[[20,45],[70,30]]]},
+    {firstName:'Taylor',lastName:'Tester',revision:2,at:today+'T18:02:00Z',signature:[[[0,0],[23,40],[5,89]]]}
+  ];
+  const ui=await screen([o],{pilot:true});
+  ui.click({sku:'376'});
+  assert.doesNotMatch(ui.body(),/mg-signatures|M1 2L300/);
+  ui.click({item:'376',shop:'Lake Otis'});
+  const html=ui.details();
+  assert.match(html,/<details class="mg-signatures"><summary>2 signatures<\/summary>/);
+  assert.match(html,/aria-label="Signature of Alex Sample"/);
+  assert.match(html,/d="M1 2L300 160L600 180M20 45L70 30"/);
+  assert.match(html,/d="M0 0L23 40L5 89"/);
+  assert.match(text(html),/Original order · 2026-12-28T18:00:00Z/);
+  assert.match(text(html),/Taylor Tester Correction · Rev 2 · 2026-12-28T18:02:00Z/);
+  ui.click({},'mg-close');
+  for (const kind of ['current','changes']) {
+    const csv=await ui.csv(kind);
+    assert.doesNotMatch(csv.rows.join(' '),/M1 2L300|300,160|Alex Sample|Taylor Tester|signature/i);
+  }
+});
+
+test('signature rendering rejects unsafe coordinates, escapes labels and leaves the timeline usable',async()=>{
+  const o=order('INVALID','Lake Otis',[['376',3]]);
+  const signed={firstName:'A "quote"',lastName:'<em>Test</em>',revision:1,at:'invalid',signature:[[[5,5],[6,6],[60,30]]]};
+  o.signatures=[signed,null,...[Infinity,601,-1,'"><img>'].map(x=>({...signed,signature:[[[1,2],[3,4],[x,10]]]})),
+    {...signed,signature:[Array(401).fill([2,2])]}];
+  const ui=await screen([o],{pilot:true});
+  ui.click({sku:'376'});
+  ui.click({item:'376',shop:'Lake Otis'});
+  const html=ui.details();
+  assert.match(html,/Signature of A &quot;quote&quot; &lt;em&gt;Test&lt;\/em&gt;/);
+  assert.doesNotMatch(html,/<img>|<em>|Infinity/);
+  assert.equal(html.match(/Signature unavailable/g).length,6);
+  assert.match(html,/Time unrecorded/);
+  assert.match(html,/Order timeline/);
 });
 
 test('calendar navigation retains the chosen product and custom dates apply only after validation',async()=>{
