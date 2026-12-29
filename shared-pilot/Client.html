@@ -6,16 +6,16 @@
 <title>Lake Otis | Test only</title>
 <style id="branding">/* BRAND_STYLE */</style>
 <style>
-body{height:100vh;display:flex;flex-direction:column}
-.brand-inner{padding:10px 14px}.brand-role{font-size:13px}
+body{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+.brand-inner{padding:10px 14px;gap:8px}.brand-name{font-size:clamp(18px,5.4vw,22px);white-space:nowrap}.brand-role{font-size:13px;padding-left:8px;min-width:0}.brand-test{letter-spacing:.3px;white-space:nowrap}
 main{width:min(100%,540px);margin:auto;padding:22px 16px;overflow:auto}
-main button{width:100%;text-align:left;display:block;padding:14px;margin:8px 0}
+main button{width:100%;text-align:left;display:block;padding:15px;margin:8px 0;border-radius:14px;min-height:52px;transition:background-color 150ms ease,transform 130ms ease}main button:active:not(:disabled){transform:scale(.98)}
 main small{display:block;font-weight:400;color:var(--muted)}
 nav{display:flex;gap:6px;padding:6px 10px;background:white;border-bottom:1px solid var(--line)}
-nav button{flex:1;padding:6px 2px;border-color:transparent}
+nav button{flex:1;min-width:0;padding:8px 3px;border-color:transparent;font-size:14px;min-height:44px}
 nav button[aria-current]{background:var(--mint);color:var(--green);opacity:1}
 iframe{width:100%;flex:1;min-height:0;border:0}
-#account{font-size:13px;color:var(--muted);padding:5px 14px;background:white}
+#account{font-size:12px;color:var(--muted);padding:5px 14px;background:white;overflow-wrap:anywhere}@media(prefers-reduced-motion:reduce){main button{transition:none}}
 </style>
 </head>
 <body>

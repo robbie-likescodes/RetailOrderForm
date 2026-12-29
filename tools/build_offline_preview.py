@@ -20,7 +20,9 @@ def literal(value):
     return json.dumps(value, separators=(',', ':')).replace('<', r'\u003c')
 
 
-def bundle():
+def bundle(initial_role=None):
+    if initial_role is not None and initial_role not in ROLES:
+        raise ValueError("Invalid initial role")
     catalog = json.loads(source('pilot/catalog.json'))
     keys = ['id', 'name', 'category', 'unit', 'pack', 'brand', 'variant']
     products = [{k: item[k] for k in keys} for item in catalog['products']
@@ -55,7 +57,7 @@ def bundle():
               'const styles=' + literal(styles) + ';\nconst apps={\n' + ',\n'.join(apps) + '\n};\n' + BRIDGE)
     if re.search(r'</script|https?://|\bfetch\(|google\.script|SpreadsheetApp|PropertiesService', script, re.I):
         raise ValueError('Review the offline bundle before sharing.')
-    return head + HOST + script + '\n})();\n</script></body></html>\n'
+    return head + HOST + script + ('\nopen(' + literal(initial_role) + ');' if initial_role else '') + '\n})();\n</script></body></html>\n'
 
 
 CSS = """
@@ -69,6 +71,7 @@ CSS = """
   body > nav {position:sticky;top:0;z-index:25;justify-content:center}
   body > nav button {max-width:230px}
   #app .d-flow .d-sticky {top:57px}
+  #app .ba {--ba-sticky-top:57px}
   #reset-note {font-size:13px;text-align:center;color:var(--muted);padding:10px 12px}
   #sample {background:var(--green);color:white;border-color:var(--green)}
   #sample span {color:white}
