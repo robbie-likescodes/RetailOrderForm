@@ -77,6 +77,7 @@ staff names, signatures, free-form notes, event history and drafts.
 1. From the same company in QuickBooks Desktop export the **Customer List**
    and **Item List** as IIF. Drop the combined file or the two files onto the
    order desk. CSV lists can use Customer and Item columns with full names.
+   Alternatively, paste one or both columns with their headers from a spreadsheet.
    Active names, manual selections and file request warnings last for this tab
    only. Clear both lists when changing companies.
 2. Choose a delivery. Check the customer, store, hierarchical item names and

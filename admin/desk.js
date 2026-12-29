@@ -132,7 +132,7 @@
         'Export customers and items from the same QuickBooks company. Drop the files here to match orders without retyping names.')+'</p>'+
       '<div class="dropBox"><strong>'+(ready?'Lists loaded in this tab':'Drop IIF or CSV lists here')+'</strong>'+
       '<p>'+(names.customers.length||names.items.length?count(names.customers.length,'customer')+' · '+count(names.items.length,'item'):'Your files stay in this tab.')+'</p>'+
-      '<button class="primary" data-lists>'+(ready?'Manage lists':'Choose files')+'</button></div>'+
+      (ready?'<button class="primary" data-lists>Manage lists</button>':$('filePanel').querySelector('.filePick').outerHTML)+'</div>'+
       '<div class="steps"><div><b>Review deliveries</b><p>Compare requested and delivered quantities. Keep shortages in the review CSV.</p></div>'+
       '<div><b>Download a Sales Order</b><p>Use a compatible CSV or qbXML importer. Downloads leave your books unchanged.</p></div></div></section>';
   }
@@ -178,7 +178,12 @@
     status();$('filePanel').showModal();
   }
   $('qbLists').onclick=manage;
-  $('chooseFile').onclick=()=>$('qbFile').click();
+  $('filePanel').onclose=()=>{
+    $('pasteRows').value='';$('pastePanel').open=false;$('applyRows').disabled=true;
+  };
+  $('pasteRows').oninput=()=>{$('applyRows').disabled=!$('pasteRows').value.trim()||reading;};
+  $('pastePanel').ontoggle=()=>{if($('pastePanel').open)$('pasteRows').focus();};
+  $('applyRows').onclick=()=>readFiles([new Blob([$('pasteRows').value],{type:'text/plain'})]);
   $('closeFiles').onclick=()=>$('filePanel').close();
   $('clearFiles').onclick=()=>{
     for(const kind of kinds){names[kind]=[];lists[kind].clear();picks[kind].clear();}
@@ -188,7 +193,7 @@
     if(reading||!files.length)return;
     const g=generation;
     reading=true;
-    $('chooseFile').disabled=$('clearFiles').disabled=true;
+    $('applyRows').disabled=$('clearFiles').disabled=true;
     try {
       if(files.length>2)throw Error('Choose one combined list or two separate files.');
       const next={};
@@ -209,10 +214,14 @@
       if(g!==generation)return;
       if(!$('filePanel').open)manage();
       $('fileStatus').textContent=e.message+' Existing lists are unchanged.';
-    }finally{reading=false;$('chooseFile').disabled=$('clearFiles').disabled=false;}
+      $('fileStatus').scrollIntoView({block:'nearest'});
+    }finally{reading=false;$('clearFiles').disabled=false;$('pasteRows').oninput();}
   }
-  $('qbFile').onchange=e=>{const files=Array.from(e.target.files);e.target.value='';readFiles(files);};
   for(const host of [$('filePanel'),$('desk')]){
+    host.addEventListener('change',e=>{
+      if(e.target.type!=='file')return;
+      const files=Array.from(e.target.files);e.target.value='';readFiles(files);
+    });
     host.ondragover=e=>{e.preventDefault();host.classList.add('dragging');};
     host.ondragleave=e=>{if(!host.contains(e.relatedTarget))host.classList.remove('dragging');};
     host.ondrop=e=>{e.preventDefault();host.classList.remove('dragging');readFiles(Array.from(e.dataTransfer.files));};
@@ -295,7 +304,7 @@
   $('qbReview').onclick=async e=>{
     const b=e.target.closest('button');
     if(!b)return;
-    if(b.hasAttribute('data-lists'))return names.customers.length && names.items.length?manage():$('qbFile').click();
+    if(b.hasAttribute('data-lists'))return manage();
     if(b.dataset.kind)return beginMatch(b);
     const o=current();
     if(!o)return;

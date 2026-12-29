@@ -110,7 +110,8 @@ const QuickLists = (() => {
       };
     }
     let read;
-    for (const row of records(text,iif?'\t':',')) {
+    const tabular=iif || /^[^\r\n]*\t/.test(text);
+    for (const row of records(text,tabular?'\t':',')) {
       if (!iif) {
         if (read) read(row);
         else read=header(row);

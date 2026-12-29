@@ -58,3 +58,9 @@ test('reject malformed lists, ambiguity, transactions and inactive-only data wit
     '!INVITEM\tNAME\nINVITEM\tTea\nCUST\tSecret','!CUST\tEMAIL\nCUST\tSecret','!INVITEM\tNAME\tNAME\nINVITEM\tA\tB'
   ]) assert.throws(()=>read(invalid),e=>e.message.length>4 && !/Secret|Private/i.test(e.message),invalid);
 });
+
+test('pasted spreadsheet columns preserve commas and support unequal list lengths',()=>{
+  assert.deepEqual(read('Customer\tItem\r\nRetail:East, Unit 1\tSyrups:Apple\r\n\tBags:Decaf\r\n'),
+    {customers:['Retail:East, Unit 1'],items:['Bags:Decaf','Syrups:Apple']});
+  assert.throws(()=>read('Customer\tItem\nShop\t=123'));
+});

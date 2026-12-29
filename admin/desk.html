@@ -29,15 +29,18 @@
     <div class="dropBox">
       <strong>Drop your lists here</strong>
       <p>One combined IIF or separate IIF or CSV files. Up to 12 MB each.</p>
-      <button class="primary" id="chooseFile">Choose files</button>
+      <label class="filePick">Choose files<input type="file" aria-label="Choose QuickBooks lists" accept=".csv,.iif,.txt,.tsv" multiple></label>
     </div>
     <div id="fileStatus" role="status"></div>
     <p class="small">Only active names are used. Files stay in this tab. Importing a new list replaces that list and resets its matches. Clear both before switching companies.</p>
-    <details><summary>Using a CSV?</summary><p>Use a Customer or Item column with full QuickBooks names, including parent names. You can also use Type and Full Name columns.</p></details>
+    <details id="pastePanel"><summary>Paste from Excel or Sheets</summary>
+      <p>Copy the <b>Customer</b> or <b>Item</b> column, or both, including headers and full QuickBooks names.</p>
+      <textarea id="pasteRows" aria-label="QuickBooks list rows" placeholder="Paste rows with column headers" rows="4" autocomplete="off" spellcheck="false" autocapitalize="none"></textarea>
+      <button id="applyRows" disabled>Use pasted rows</button>
+    </details>
     <button id="clearFiles">Clear lists</button>
   </div>
 </dialog>
-<input type="file" id="qbFile" accept=".csv,.iif,.txt" hidden multiple>
 <dialog id="matchPanel" aria-labelledby="matchTitle">
   <div class="sheet-top"><h2 id="matchTitle"></h2><button id="closeMatch">Cancel</button></div>
   <div class="fileBody"><p id="matchLabel"></p>
