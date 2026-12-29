@@ -8,7 +8,9 @@ from pathlib import Path
 from build_pilot_dialog import ROOT, ROLES, source
 from build_offline_preview import section, literal
 
-def build():
+from pilot_header import masthead
+
+def build(wordmark=None):
     catalog = json.loads(source('pilot/catalog.json'))
     ids = {'18','140','295','7','8','425','406'}
     products = [{k:p[k] for k in ('id','name','category','unit','pack','brand','variant')}
@@ -26,13 +28,15 @@ def build():
     client = (source('shared-pilot/Client.html')
               .replace('/* BRAND_STYLE */',source('shared/branding.css'))
               .replace('/* ROLE_ASSETS */ null',assets))
-    return {'Code.gs':server,'Pilot.html':client,'appsscript.json':source('shared-pilot/appsscript.json')}
+    return {'Code.gs':server,'Pilot.html':masthead(client,wordmark),'appsscript.json':source('shared-pilot/appsscript.json')}
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output',type=Path)
-    path=parser.parse_args().output
+    parser.add_argument('--wordmark', type=Path)
+    args=parser.parse_args()
+    path=args.output
     path.mkdir(parents=True,exist_ok=True)
-    for name,body in build().items():
+    for name,body in build(args.wordmark).items():
         (path/name).write_text(body,encoding='utf-8')
         print(name,len(body.encode('utf-8')))

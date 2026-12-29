@@ -36,7 +36,7 @@ test('offline dialog opens blank or creates one six-item sample and keeps edits 
   buttons[0].click();
   assert.equal((await ctx.Portal.read()).orders.length,0);
   await new Promise(setImmediate);
-  assert.match(elements.app.innerHTML, /Create New Order/);
+  assert.match(elements.app.innerHTML, /id="newOrder"/);
   sample.click();
   await new Promise(setImmediate);
   assert.match(elements.app.innerHTML, /data-line="7"/);

@@ -20,7 +20,10 @@ def literal(value):
     return json.dumps(value, separators=(',', ':')).replace('<', r'\u003c')
 
 
-def bundle(initial_role=None):
+from pilot_header import masthead
+
+
+def bundle(initial_role=None, wordmark=None):
     if initial_role is not None and initial_role not in ROLES:
         raise ValueError("Invalid initial role")
     catalog = json.loads(source('pilot/catalog.json'))
@@ -57,7 +60,7 @@ def bundle(initial_role=None):
               'const styles=' + literal(styles) + ';\nconst apps={\n' + ',\n'.join(apps) + '\n};\n' + BRIDGE)
     if re.search(r'</script|https?://|\bfetch\(|google\.script|SpreadsheetApp|PropertiesService', script, re.I):
         raise ValueError('Review the offline bundle before sharing.')
-    return head + HOST + script + ('\nopen(' + literal(initial_role) + ');' if initial_role else '') + '\n})();\n</script></body></html>\n'
+    return masthead(head, wordmark) + HOST + script + ('\nopen(' + literal(initial_role) + ');' if initial_role else '') + '\n})();\n</script></body></html>\n'
 
 
 CSS = """
@@ -68,10 +71,8 @@ CSS = """
   body > main button:focus-visible {outline-offset:3px}
   body > main small {margin-top:3px}
   body > main button:hover {box-shadow:0 3px 10px #1847341a}
-  body > nav {position:sticky;top:0;z-index:25;justify-content:center}
-  body > nav button {max-width:230px}
-  #app .d-flow .d-sticky {top:57px}
-  #app .ba {--ba-sticky-top:57px}
+  #app .d-flow .d-sticky {top:0}
+  #app .ba {--ba-sticky-top:0px}
   #reset-note {font-size:13px;text-align:center;color:var(--muted);padding:10px 12px}
   #sample {background:var(--green);color:white;border-color:var(--green)}
   #sample span {color:white}
@@ -82,7 +83,7 @@ CSS = """
 SAMPLE = """    <button id="sample"><span aria-hidden="true">→</span><span>Try the six-item order<small>On the ice line, choose Partial, enter 4 and select Out of stock. Save, then open Manager to check the shortage.</small></span></button>
     <p class="eyebrow">Or choose a role</p>"""
 HOST = """  <div id="app" hidden></div>
-  <div id="reset-note">Demo orders reset when you close or reload this page.</div>
+  <div id="reset-note">Practice orders reset on reload.</div>
   <div id="notice" role="status" hidden></div>
   <style id="role-style"></style>
 <script>
@@ -123,7 +124,10 @@ function open(role) {
   clearTimeout(timer);
   notice.hidden=true;
   document.querySelector('main').hidden=true;
+  nav.hidePopover?.();
   nav.hidden=false;
+  const switcher=document.getElementById('pilotRole');
+  if(switcher){switcher.hidden=false;switcher.textContent=role[0].toUpperCase()+role.slice(1);}
   for (const button of nav.querySelectorAll('button')) {
     button.disabled=button.dataset.role===role;
     if (button.disabled) button.setAttribute('aria-current','page');
@@ -135,7 +139,7 @@ function open(role) {
   document.getElementById('app').replaceWith(el);
   window.scrollTo(0,0);
   window.Portal = {
-    el, id:makeId, day:today, time:iso=>iso?stamp.format(new Date(iso)):'—',
+    el, temporary:true, id:makeId, day:today, time:iso=>iso?stamp.format(new Date(iso)):'—',
     esc:value=>String(value ?? '').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])),
     read:async()=>request(role), send:async(action,payload)=>request(role,action,payload),
     toast:text=>{

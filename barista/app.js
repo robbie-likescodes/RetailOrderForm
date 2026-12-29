@@ -7,8 +7,8 @@
   const pageSize = 18;
   let data, products, draft, receipt, pending, view = 'home';
   let category = '', search = '', filters = {}, page = 0, notice = '', busy = false;
-  let updated = '', stale = new Set(), browseCategory = '', facetsOpen = false, editScroll = 0;
-  let lastCount = null, receiptJustSaved = false;
+  let updated = '', stale = new Set(), editScroll = 0, lastCount = null, notesOpen = false;
+  let catalogState, basketState, previousFilters;
   const latest = () => data.orders[0];
   const prior = () => draft?.order;
   const oldLine = id => prior()?.lines.find(l => l.id === id);
@@ -29,7 +29,15 @@
     if (field === 'style' && p.category === 'Lids') return p.name.match(/Hot|Flat|Dome|Sip/i)?.[0];
     return p[field];
   }
-  const detail = p => [...new Set([unit(p), p.brand, p.variant].filter((v,i) => v && (i === 0 || !p.name.includes(v))))].join(' · ');
+  function productTitle(p) {
+    const split = p.name.indexOf(': ');
+    const name = split > 0 ? p.name.slice(split + 2) : p.name;
+    const brand = split > 0 ? p.name.slice(0,split) : p.brand;
+    const metadata = [brand,p.variant,p.unit,p.pack].filter(v => v && v.toLowerCase() !== 'unit' &&
+      !name.toLowerCase().includes(v.toLowerCase()));
+    const detail = [...new Set(metadata)].join(' · ');
+    return `<div class="ba-product-title"><b class="ba-name">${esc(name)}</b>${detail ? '<small>'+esc(detail)+'</small>' : ''}</div>`;
+  }
   const dateText = date => new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', {
     timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'
   });
@@ -68,26 +76,38 @@
   function icon(path) {
     return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
   }
+  const itemCount = n => n + (n === 1 ? ' item' : ' items');
+  const dateShort = d => d ? new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', {
+    timeZone:'UTC', weekday:'short', month:'short', day:'numeric'
+  }) : 'Choose date';
   function home(message = '') {
     view = 'home';
     draft = null;
     receipt = null;
-    const o = latest();
-    const stored = get('draft');
+    const o = latest(), stored = get('draft');
+    const previous = o && get('revision.' + o.id);
+    const existing = o && !o.completedAt && o.date === Portal.day();
+    const action = (op, title, desc, path, primary, id) =>
+      `<button type="button" class="ba-action ${primary ? 'ba-primary' : ''}" data-op="${op}" id="${id}">
+        <span class="ba-symbol">${icon(path)}</span><span><b>${esc(title)}</b><small>${esc(desc)}</small></span>
+        <span class="ba-arrow" aria-hidden="true"></span></button>`;
+    const draftCount = stored && Object.values(stored.qty).filter(n=>n>0).length;
+    const create = action('new', stored ? 'Resume draft' : 'New order', stored ?
+      dateShort(stored.date) + ' · ' + itemCount(draftCount) + ' · Unsent' :
+      'Choose products and quantities', 'M12 5v14 M5 12h14', !existing || !!stored, 'newOrder');
+    const correct = o?.completedAt ? '' : action('correct', previous ? 'Resume corrections' : 'Edit last order',
+      previous ? 'Review unsent changes' : o ? 'Change quantities or add items' : 'Available after your first order',
+      'M14 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6 M10 14l1-4 7-7 3 3-7 7z', existing && !stored,'correctOrder');
     const summary = o ? `<div class="ba-card ba-pad ba-home-summary">
-      <div class="ba-order-heading"><h2>Last order</h2>${status(o)}</div>
-      <b>${esc(dateText(o.date))}</b>
-      <small>${esc(o.staff)} · ${o.lines.filter(l=>l.qty>0).length} items · Revision ${o.revision}</small>
-      ${button('status','View order status →','ba-link')}</div>` : '';
+      <div class="ba-order-heading"><h2>${existing ? 'Today’s order' : 'Last order'}</h2>${status(o)}</div>
+      <div class="ba-summary-meta">${esc(dateShort(o.date))} · ${itemCount(o.lines.filter(l=>l.qty>0).length)} · ${esc(o.staff)}</div>
+      ${button('status','View order status' + icon('M9 5l7 7-7 7'),'ba-link')}</div>` : '';
     paint(`<section class="ba-home">
       <div class="ba-home-intro">${header(data.shop, false)}
         <p class="ba-sub">${esc(dateText(Portal.day()))}</p></div>
       ${warn(message)}
-      ${o?.date === Portal.day() && !o.completedAt ? `<p class="ba-notice">An order is already placed for today. Use corrections to change it.</p>` : ''}
-      ${button('new',icon('M12 5v14 M5 12h14') +
-        `<span><b>Create New Order</b><small>${stored ? 'Continue your saved draft' : 'Choose items and quantities'}</small></span><span class="ba-arrow" aria-hidden="true"></span>`,'ba-action ba-primary','newOrder')}
-      ${button('correct',icon('M4 20h4L20 8l-4-4L4 16z M13 7l4 4') +
-        `<span><b>Create Order Corrections</b><small>${o?.completedAt ? 'Review the completed delivery' : 'Review or change the latest order'}</small></span><span class="ba-arrow" aria-hidden="true"></span>`,'ba-action','correctOrder')}
+      ${existing && !stored ? correct + create : create + correct}
+      ${stored ? button('discard','Start fresh instead','ba-link') : ''}
       ${summary}
     </section>`);
   }
@@ -120,23 +140,48 @@
   }
   function history(o, openLatest = false) {
     return `<div class="ba-history">${o.events.filter(e => e.type === 'correct' || e.type === 'create').slice()
-      .sort((a,b) => b.revision - a.revision).map(e => `<details class="ba-card ba-pad" ${openLatest && e.revision === o.revision ? 'open' : ''}>
+      .sort((a,b) => b.revision - a.revision).map(e => `<details data-revision="${e.revision}" class="ba-card ba-pad" ${openLatest && e.revision === o.revision ? 'open' : ''}>
         <summary><span><b>${e.type === 'create' ? 'Original order' : 'Revision ' + e.revision}${e.late ? ' · After departure' : ''}</b>
         <small>${esc(e.actor)} · ${esc(time(e.at))}</small></span></summary>
         <ul class="ba-changes">${e.changes.map(c => `<li>${e.type === 'create' ? esc(c.name) + ' × ' + c.to : delta(c.name,c.from,c.to)}</li>`).join('')}</ul>
         </details>`).join('')}</div>`;
   }
-  function saved(o, justSaved = false) {
+  function fulfillment(o) {
+    const lines = o.lines.filter(l => l.qty || l.picked || l.delivered);
+    if (!lines.length) return '<p class="ba-notice">All items were removed.</p>';
+    const totals = lines.map(l => {
+      const short = l.delivered == null ? 0 : Math.max(0,l.qty-l.delivered);
+      const problem = short ? short + ' short' : l.delivered == null && l.picked != null && l.picked < l.qty ? 'Partial pick' : '';
+      return `<div class="ba-actual-line">
+        <div class="ba-actual-name"><b>${esc(l.name)}</b>${problem ? `<span>${esc(problem)}</span>` : ''}</div>
+        <div class="ba-actuals"><span>Ordered <b>${l.qty}</b></span><span>Picked <b>${l.picked ?? '—'}</b></span><span>Delivered <b>${l.delivered ?? '—'}</b></span></div>
+        ${l.reason || l.deliveryReason ? `<small>${esc([l.reason,l.deliveryReason].filter(Boolean).join(' · '))}</small>` : ''}
+      </div>`;
+    }).join('');
+    return `<section class="ba-card ba-actual"><h2>${itemCount(lines.length)}</h2>${totals}</section>`;
+  }
+  function saved(o, justSaved = false, preserve = false) {
+    const scroll = window.scrollY || 0;
+    const anchor = preserve && el.querySelector('#refreshBtn')?.getBoundingClientRect().top;
+    const opened = preserve ? Array.from(el.querySelectorAll('.ba-history details[open]'),d=>d.dataset.revision) : [];
     view = 'saved';
-    receipt = o; receiptJustSaved = justSaved;
+    receipt = o;
     const title = o.completedAt ? 'Delivery closed' : justSaved ? (o.revision > 1 ? 'Correction saved' : 'Order saved') : 'Order status';
-    paint(`<div class="ba-receipt">${justSaved ? '<span class="ba-check" aria-hidden="true">✓</span>' : ''}
-      ${header(title)}${justSaved ? '<p class="ba-sub">Available to the driver.</p>' : ''}</div>
+    const latestOrder = latest()?.id === o.id;
+    paint(`<div class="ba-receipt">${justSaved ? '<span class="ba-check" aria-hidden="true">'+icon('M5 12l4.5 4.5L19 7')+'</span>' : ''}
+      ${header(title)}</div>
       ${orderInfo(o)}
-      ${o.completedAt ? warn('Delivery is complete. Contact the office about any further changes.') : ''}
-      <div class="ba-inline-actions">${o.completedAt ? '' : button('correct','Create Order Corrections','ba-primary','correctOrder')}
+      ${o.completedAt ? '<p class="ba-sub">Contact the office for changes to a completed delivery.</p>' : !latestOrder ? warn('A newer order is available. Open Home to see the latest order.') : ''}
+      <div class="ba-inline-actions">${o.completedAt || !latestOrder ? '' : button('correct','Edit this order','ba-primary','correctOrder')}
       ${button('refresh','Refresh status','','refreshBtn')}</div>
-      <h2>Order history</h2>${history(o, true)}`);
+      ${fulfillment(o)}
+      <h2>Order history</h2>${history(o)}`, !preserve);
+    if (preserve) {
+      for (const d of el.querySelectorAll('.ba-history details')) d.open=opened.includes(d.dataset.revision);
+      const offset = el.querySelector('#refreshBtn').getBoundingClientRect().top - anchor;
+      window.scrollTo(0,scroll ? Math.max(0,(window.scrollY || 0)+offset) : 0);
+      Portal.toast('Status updated.');
+    }
   }
   function start(order, fresh = false) {
     if (order?.completedAt) return saved(order);
@@ -147,21 +192,20 @@
       draft.saved[l.id] = products.get(l.id) || l;
     }
     category = order ? '_basket' : '';
-    browseCategory = ''; facetsOpen = false; editScroll = 0; lastCount = null;
+    catalogState = emptyBrowser();
+    basketState = {...emptyBrowser(),category:'_basket'};
+    previousFilters = null;
+    notesOpen = !!draft.notes;
+    editScroll = 0;
+    lastCount = null;
     search = '';
     filters = {};
     page = 0;
-    notice = resume ? 'Restored your draft on this device. Review the quantities before saving.' : '';
+    notice = '';
     if (resume && order && order.version !== prior().version) reconcile(order);
+    if (resume && !order && ids().length) category = '_basket';
     checkApproval();
-    if (resume && !order) {
-      view = 'resume';
-      paint(`${header('Resume order?')}
-        <div class="ba-card ba-pad ba-order-card"><h2>Saved on this device</h2>
-          <b>${esc(dateText(draft.date))}</b><small>${ids().filter(id=>qty(id)).length} items · Not submitted</small></div>
-        ${button('resume','Resume draft','ba-primary')}
-        ${button('discard','Start fresh instead')}`);
-    } else edit();
+    edit();
   }
   function reconcile(o) {
     // Retain changed totals, update untouched lines and surface competing edits.
@@ -190,95 +234,173 @@
   }
   function form() {
     const staff = data.staff.map(s => `<option ${draft.staff === s ? 'selected' : ''} value="${esc(s)}">${esc(s)}</option>`).join('');
-    const name = data.staff[0] || '';
-    return `<div class="ba-card ba-pad ba-form">
-      ${data.staff.length === 1 ? `<div class="ba-field"><span class="ba-label">${prior() ? 'Corrected by' : 'Placed by'}</span><span class="ba-identity">${esc(name)}</span></div>` :
-        `<label class="ba-field"><span>${prior() ? 'Corrected by' : 'Placed by'}</span><select id="staff" required><option value="">Select staff</option>${staff}</select></label>`}
-      <label class="ba-field"><span>Requested day</span><input type="date" id="orderDate" value="${esc(draft.date)}" ${prior() ? 'disabled' : 'required'}></label>
-      ${prior() ? '' : `<details class="ba-notes-field" ${draft.notes ? 'open' : ''}><summary><span>${draft.notes ? 'Order notes' : 'Add notes (optional)'}</span></summary>
-        <label class="ba-field"><textarea id="orderNotes" maxlength="400" rows="2" placeholder="For the office or driver" aria-label="Order notes">${esc(draft.notes)}</textarea></label></details>`}
-      </div>`;
+    const identity = data.staff.length === 1;
+    const person = icon('M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1');
+    const calendar = icon('M4 8h16M7 3v4M17 3v4M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M8 12h2M14 12h2M8 16h2');
+    return `<section class="ba-form" aria-label="Order details">
+      <div class="ba-fields">
+        <div class="ba-field ${identity ? 'ba-fixed' : ''}">${person}<span><small>${prior() ? 'Corrected by' : 'Placed by'}</small><span id="staffName">${esc(draft.staff || 'Select staff')}</span></span>
+          ${identity ? '' : `<select id="staff" required aria-label="${prior() ? 'Corrected by' : 'Placed by'}"><option value="">Select staff</option>${staff}</select>`}
+        </div>
+        <div class="ba-field ${prior() ? 'ba-fixed' : ''}">${calendar}<span><small>Delivery day</small><span id="dayName">${esc(dateShort(draft.date))}</span></span>
+          ${prior() ? '' : `<input type="date" required id="orderDate" aria-label="Requested day" value="${esc(draft.date)}">`}
+        </div>
+      </div>
+      ${prior() ? `<details class="ba-previous"><summary><span>${status(prior())} · Revision ${prior().revision}</span></summary>${orderInfo(prior())}</details>` :
+        `<details class="ba-notes-field" ${notesOpen ? 'open' : ''}><summary><span id="noteLabel">${draft.notes ? 'Order notes' : 'Add notes (optional)'}</span></summary>
+          <textarea id="orderNotes" maxlength="400" rows="2" placeholder="For the office or driver" aria-label="Order notes">${esc(draft.notes)}</textarea></details>`}
+    </section>`;
   }
   const late = () => prior()?.departedAt ?
-    warn('Driver departed at ' + time(prior().departedAt) + '. Extra items may miss this delivery. The driver will see this as a late change.') : '';
+    warn('The driver left at ' + time(prior().departedAt) + '. Additions may miss this delivery.') : '';
   function edit(top = true) {
     view = 'edit';
     const cats = [...new Set(data.products.map(p => p.category))];
     paint(`${header(prior() ? 'Order corrections' : 'New order')}
-      ${prior() ? orderInfo(prior()) + late() : ''}
-      ${warn(notice)}
-      ${stale.size ? warn('Some selections changed or are no longer approved. Resolve the marked lines before saving.') : ''}
+      ${late()}${warn(notice)}
+      ${stale.size ? '<div data-stale-note>'+warn('Some products changed. Check the marked items in your order.')+'</div>' : ''}
       ${form()}
-      <div class="ba-row ba-catalog-title"><div><h2>${prior() ? 'Edit or add products' : 'Shop products'}</h2><small>Updated ${esc(updated)}</small></div>
-      ${button('refresh','Refresh','ba-link','refreshBtn')}</div>
       <div class="ba-toolbar">
-        <div class="ba-search">${icon('M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13 M15.5 15.5L21 21').replace('<svg ','<svg class="ba-search-mark" ')}
-          <input id="productSearch" type="search" autocomplete="off" value="${esc(search)}" placeholder="Find a product" aria-label="Find a product">
-          <button type="button" class="ba-clear" data-op="clear-search" aria-label="Clear search" ${search ? '' : 'hidden'}>×</button>
-        </div>
         <div class="ba-segments" role="group" aria-label="Product view">
           <button type="button" data-op="all-products" aria-pressed="${category !== '_basket'}">All products</button>
           <button type="button" data-op="in-order" aria-pressed="${category === '_basket'}">In order <span class="ba-basket-badge" id="basketBadge">0</span></button>
         </div>
+        <div class="ba-search-row">
+          <div class="ba-search">${icon('M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13 M15.5 15.5L21 21').replace('<svg ','<svg class="ba-search-mark" ')}
+            <input id="productSearch" type="search" enterkeyhint="search" autocapitalize="none" spellcheck="false" autocomplete="off" value="${esc(search)}" placeholder="Find a product" aria-label="Find a product">
+            <button type="button" class="ba-clear" data-op="clear-search" aria-label="Clear search" ${search ? '' : 'hidden'}>${icon('M7 7l10 10M7 17L17 7')}</button>
+          </div>
+          <button id="filterBtn" class="ba-filter-btn" type="button" data-op="filters" aria-label="Filter products" aria-haspopup="dialog">${icon('M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0')}</button>
+        </div>
       </div>
-      <div class="ba-category" id="categoryWrap" ${category === '_basket' ? 'hidden' : ''}>
-        <label class="ba-label" for="category">Category</label>
-        <select id="category" aria-label="Category">
-          <option value="">All categories</option>${cats.map(c => `<option value="${esc(c)}" ${category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
-        </select>
-      </div>
-      <div id="choices"></div>
-      <div id="list" class="ba-list"></div>${dock()}
+      <dialog id="categoryWrap" class="ba-sheet" aria-labelledby="filterTitle">
+        <div class="ba-sheet-head"><h2 id="filterTitle">Filter products</h2>${button('cancel-filters','Cancel','ba-link')}</div>
+        <div class="ba-sheet-body"><label for="category">Category</label>
+          <select id="category" aria-label="Category"><option value="">All categories</option>
+          ${cats.map(c => `<option value="${esc(c)}" ${category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+          <div id="choices"></div>
+        </div>
+        <div class="ba-sheet-footer">${button('clear-filters','Reset','ba-link')}${button('apply-filters','Show results','ba-primary','useFilters')}</div>
+      </dialog>
+      <div class="ba-results"><div id="activeFilters"></div><div id="resultCount" role="status" aria-atomic="true"></div></div>
+      <div id="list" class="ba-list"></div>
+      ${Portal.temporary ? '' : `<div class="ba-foot"><span>Updated ${esc(updated)}</span>${button('refresh','Refresh','ba-link','refreshBtn')}</div>`}
       ${prior() ? `<details class="ba-card ba-pad"><summary><span>Change history</span></summary>${history(prior())}</details><div class="ba-quiet-actions">${button('discard','Discard my edits','ba-link')}</div>` : ''}
-      `, top);
+      ${dock()}`, top);
     browse();
     count();
+    const sheet = el.querySelector('#categoryWrap');
+    sheet.addEventListener('cancel',e=>{ e.preventDefault(); finishFilters(false); });
+    sheet.addEventListener('click',e=>{
+      if(e.target===sheet && sheet.getBoundingClientRect) {
+        const r=sheet.getBoundingClientRect();
+        if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom)finishFilters(false);
+      }
+    });
   }
   const facetLabels = {brand:'Brand',sweetness:'Sweetness',size:'Size',style:'Style',variant:'Flavor or variety'};
-  function syncBrowseControls() {
-    const basket = category === '_basket';
-    el.querySelector('#categoryWrap').hidden = basket;
-    el.querySelector('#category').value = basket ? browseCategory : category;
-    el.querySelector('[data-op=all-products]').setAttribute('aria-pressed', String(!basket));
-    el.querySelector('[data-op=in-order]').setAttribute('aria-pressed', String(basket));
-    el.querySelector('[data-op=clear-search]').hidden = !search;
+  const emptyBrowser = () => ({category:'',search:'',filters:{},page:0,scroll:0});
+  function position() {
+    return {category,search,filters:{...filters},page,scroll:window.scrollY || 0};
+  }
+  function restore(position) {
+    ({category,search,filters,page}=position);
+    el.querySelector('#productSearch').value=search;
+    browse();
+    window.scrollTo(0,position.scroll);
   }
   function setBrowseMode(basket) {
     if ((category === '_basket') === basket) return;
-    if (category !== '_basket') browseCategory = category;
-    category = basket ? '_basket' : browseCategory;
-    search = ''; filters = {}; page = 0; facetsOpen = false;
-    el.querySelector('#productSearch').value = '';
-    browse(); count();
+    if (basket) { catalogState=position(); restore(basketState); }
+    else { basketState=position(); restore(catalogState); }
+    const list=el.querySelector('#list');
+    list.classList.remove('ba-reveal');
+    void list.offsetWidth;
+    list.classList.add('ba-reveal');
+    count();
+  }
+  function showFilters() {
+    previousFilters=position();
+    const dialog=el.querySelector('#categoryWrap');
+    dialog.showModal();
+    el.querySelector('.ba-sheet-body').scrollTop=0;
+  }
+  function finishFilters(apply) {
+    const dialog=el.querySelector('#categoryWrap');
+    dialog.close();
+    if (!apply && previousFilters) restore(previousFilters);
+    else {
+      browse();
+      if (previousFilters && previousFilters.scroll > 0) revealResults();
+    }
+    previousFilters=null;
+    el.querySelector('#filterBtn').focus({preventScroll:true});
+  }
+  function revealResults() {
+    const toolbar=el.querySelector('.ba-toolbar');
+    const results=el.querySelector('.ba-results');
+    if(!toolbar?.getBoundingClientRect || !results?.getBoundingClientRect) return;
+    const rect=results.getBoundingClientRect(),edge=toolbar.getBoundingClientRect().bottom;
+    if(rect.top<edge-3)window.scrollTo(0,Math.max(0,(window.scrollY||0)+rect.top-edge-6));
+  }
+  const normalize = text => String(text??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
+    .toLowerCase().replace(/\b(?:sf|sugar[ -]*free|zero[ -]*sugar)\b/g,' sugarfree ')
+    .replace(/(\d)\s+(oz|ml|lb|liter)\b/g,'$1$2').replace(/[^a-z0-9]+/g,' ').trim();
+  function searchProducts(list) {
+    const query=normalize(search);
+    if (!query) return list;
+    const terms=query.split(' ');
+    return list.map(p=>{
+      const name=normalize(p.name), variant=normalize(p.variant);
+      const hay=[name,variant,normalize(p.brand),normalize(p.category),normalize(unit(p)),normalize(facet(p,'sweetness')),p.id].join(' ');
+      if(!terms.every(t=>hay.includes(t)))return null;
+      const score=name===query || p.id===query ? 0 : variant===query ? 1 : name.startsWith(query) ? 2 :
+        terms.every(t=>hay.split(' ').includes(t)) ? 3 : 4;
+      return {p,score};
+    }).filter(Boolean).sort((a,b)=>a.score-b.score).map(match=>match.p);
   }
   function browse() {
-    syncBrowseControls();
-    const terms = search.toLocaleLowerCase().trim().split(/\s+/);
-    let list = category === '_basket' ? ids().map(product) : data.products;
-    list = list.filter(p => p && (!category || category === '_basket' || category === p.category)
-      && terms.every(t => [p.name,p.category,p.id,detail(p),facet(p,'sweetness')].join(' ').toLocaleLowerCase().includes(t)));
-    const choices = [];
-    const fields = category && category !== '_basket' ? ['brand','sweetness','size','style','variant'] : [];
+    const basket=category==='_basket';
+    const searchBox=el.querySelector('#productSearch');
+    searchBox.placeholder=basket?'Search this order':'Find a product';
+    searchBox.setAttribute('aria-label',searchBox.placeholder);
+    el.querySelector('#filterBtn').hidden=basket;
+    el.querySelector('#category').value=basket?'':category;
+    el.querySelector('[data-op=all-products]').setAttribute('aria-pressed',String(!basket));
+    el.querySelector('[data-op=in-order]').setAttribute('aria-pressed',String(basket));
+    el.querySelector('[data-op=clear-search]').hidden=!search;
+    let list=basket ? ids().map(product).filter(Boolean) : data.products.filter(p=>!category || p.category===category);
+    const choices=[];
+    const fields=category && !basket ? Object.keys(facetLabels) : [];
     for (const field of fields) {
-      const options = [...new Set(list.map(p => facet(p,field)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
-      if (options.length > 1 || filters[field]) {
-        const attr = `type="button" data-op="filter" data-field="${field}"`;
-        const control = options.length <= 6 && options.every(v=>v.length<=24) ?
-          `<div class="ba-filters" role="group" aria-label="${facetLabels[field]}">${options.map(v => `<button ${attr} data-value="${esc(v)}" aria-pressed="${filters[field] === v}">${esc(v)}</button>`).join('')}</div>` :
-          `<select data-filter="${field}" aria-label="${facetLabels[field]}"><option value="">Any ${facetLabels[field].toLowerCase()}</option>${options.map(v => `<option value="${esc(v)}" ${filters[field] === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
+      const options=[...new Set(list.map(p=>facet(p,field)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+      if (options.length>1 || filters[field]) {
+        const attr=`type="button" data-op="filter" data-field="${field}"`;
+        const control=options.length<=6 && options.every(v=>v.length<=24) ?
+          `<div class="ba-filters" role="group" aria-label="${facetLabels[field]}">${options.map(v=>`<button ${attr} data-value="${esc(v)}" aria-pressed="${filters[field]===v}">${esc(v)}</button>`).join('')}</div>` :
+          `<select data-filter="${field}" aria-label="${facetLabels[field]}"><option value="">Any ${facetLabels[field].toLowerCase()}</option>${options.map(v=>`<option value="${esc(v)}" ${filters[field]===v?'selected':''}>${esc(v)}</option>`).join('')}</select>`;
         choices.push(`<div class="ba-facet-group"><span>${facetLabels[field]}</span>${control}</div>`);
       }
-      if (filters[field]) list = list.filter(p => facet(p,field) === filters[field]);
+      if (filters[field]) list=list.filter(p=>facet(p,field)===filters[field]);
     }
-    const active = Object.values(filters).filter(Boolean).length;
-    el.querySelector('#choices').innerHTML = `<div class="ba-stack" style="gap:9px;padding:0">
-      ${choices.length ? `<details id="facets" class="ba-facets" ${facetsOpen || active ? 'open' : ''}><summary><span>More filters${active ? ' · '+active+' active' : ''}</span></summary><div class="ba-facet-body">${choices.join('')}${active ? button('clear-filters','Clear filters','ba-link') : ''}</div></details>` : ''}
-      <p class="ba-result-count" aria-live="polite">${list.length} ${category === '_basket' ? 'in order' : (list.length === 1 ? 'product' : 'products')}</p></div>`;
-    const pages = Math.ceil(list.length / pageSize);
-    page = Math.min(page, Math.max(0, pages-1));
-    el.querySelector('#list').innerHTML = list.length ? rows(list.slice(page * pageSize, (page+1) * pageSize)) +
-      (pages > 1 ? `<div class="ba-pagination"><button type="button" data-op="prev" ${page ? '' : 'disabled'}>Previous</button><small>Page ${page+1} of ${pages}</small><button type="button" data-op="next" ${page+1 < pages ? '' : 'disabled'}>Next</button></div>` : '') :
-      `<div class="ba-card ba-empty"><b>${category === '_basket' ? 'Nothing selected yet' : 'No matching products'}</b><p>${category === '_basket' ? 'Add products to build your order.' : 'Try a different search or clear the filters.'}</p>${button(category === '_basket' ? 'all-products' : 'reset-browse',category === '_basket' ? 'Browse products' : 'Clear search and filters','ba-link')}</div>`;
+    list=searchProducts(list);
+    el.querySelector('#choices').innerHTML=choices.length ? `<div class="ba-facet-body">${choices.join('')}</div>` : '';
+    el.querySelector('#useFilters').textContent='Show '+list.length+(list.length===1?' product':' products');
+    const active = [basket?'':category,...Object.values(filters)].filter(Boolean);
+    el.querySelector('#filterBtn').classList.toggle('filtered',active.length>0);
+    el.querySelector('#activeFilters').innerHTML=active.length ?
+      `<button type="button" data-op="reset-facets" class="ba-chip" aria-label="Clear category and filters">${esc(active.join(' · '))} <span aria-hidden="true">×</span></button>` : '';
+    el.querySelector('#resultCount').textContent=list.length ? (basket ? itemCount(list.length) : list.length+(list.length===1?' product':' products')) : '';
+    const pages=Math.ceil(list.length/pageSize);
+    page=Math.min(page,Math.max(0,pages-1));
+    const end=(page+1)*pageSize;
+    const more=Math.min(pageSize,list.length-end);
+    const out=el.querySelector('#list');
+    const basketMiss=basket && search.trim();
+    out.innerHTML=list.length ? rows(list.slice(0,end))+
+      (more>0 ? `<button data-op="next" type="button" class="ba-more">Show ${more} more</button>` : '') :
+      `<div class="ba-card ba-empty"><b>${basketMiss?'No match in this order':basket?'Nothing selected yet':'No matching products'}</b>
+       ${basketMiss ? button('find-all','Search all products','ba-link') : basket ? button('all-products','Browse products','ba-link') : button('reset-browse','Clear search and filters','ba-link')}</div>`;
   }
   function rows(list) {
     const groups = new Map();
@@ -293,31 +415,31 @@
   }
   function lineHTML(p) {
     const id = p.id, q = qty(id), previous = before(id), l = oldLine(id);
-    const meta = l ? `<div class="ba-line-status"><span>Ordered <b>${l.qty}</b></span><span>Picked <b>${l.picked ?? '—'}</b></span><span>Delivered <b>${l.delivered ?? '—'}</b></span></div>` : '';
-    const title = `<div class="ba-product-title"><b class="ba-name">${esc(p.name)}</b><small>${esc(detail(p))}</small>${meta}</div>`;
-    if (stale.has(id)) return title + warn('Selection changed or retired. Clear this edit and choose again.') +
-      button('undo', previous ? 'Restore original' : 'Clear selection');
+    const meta = l ? `<div class="ba-line-status">
+      <span>Ordered <b>${l.qty}</b></span><span>Picked <b>${l.picked ?? '—'}</b></span><span>Delivered <b>${l.delivered ?? '—'}</b></span>
+      ${previous ? button('remove','Remove','ba-remove') : ''}</div>` : '';
+    const title = productTitle(p);
+    if (stale.has(id)) return title + button('undo',previous ? 'Restore original' : 'Clear selection') +
+      warn('Product changed or retired. Clear this edit and choose again.');
     if (!products.has(id)) return title + '<small>Retired product · original line retained</small>';
-    if (previous && !q) return title + `<div class="ba-row ba-delta is-removal"><del>${previous} · Removed</del>${button('undo','Undo removal')}</div>`;
+    if (previous && !q) return title + button('undo','Undo removal') +
+      `<div class="ba-delta is-removal"><del>${previous}</del> · Removed</div>`;
     const quantity = `<div class="ba-stepper" role="group" aria-label="Quantity for ${esc(p.name)}">
       <button type="button" data-op="minus" aria-label="Decrease ${esc(p.name)}" ${q <= (previous ? 1 : 0) ? 'disabled' : ''}>−</button>
       <input type="number" inputmode="numeric" aria-label="Set total for ${esc(p.name)}" min="${previous ? 1 : 0}" max="9999" step="1" value="${q || ''}" placeholder="0">
       <button type="button" data-op="plus" aria-label="Add one ${esc(p.name)}" ${q >= 9999 ? 'disabled' : ''}>+</button>
       </div>`;
-    return title + `<div class="ba-controls">${quantity}
-      ${previous ? button('remove','Remove','ba-remove') : ''}
-      </div>
-      <div class="ba-error" role="alert"></div>
-      <div class="ba-delta">${prior() && previous !== q ? delta('', previous, q) : ''}</div>`;
+    return title + quantity + meta +
+      `<div class="ba-error" role="alert"></div>
+       <div class="ba-delta">${prior() && previous !== q ? delta('', previous, q) : ''}</div>`;
   }
   function count() {
     const chosen = ids().filter(id => qty(id));
     const n = chosen.length;
     const changes = prior() ? changed().length : 0;
     const c = el.querySelector('#count');
-    c.innerHTML = `<strong>${n} ${n === 1 ? 'item' : 'items'}</strong>` +
-      (prior() ? `<small>${changes} ${changes === 1 ? 'change' : 'changes'}</small>` :
-        `<small>${n ? 'In your order' : 'Select products'}</small>`);
+    c.innerHTML = prior() ? `<strong>${changes} ${changes === 1 ? 'change' : 'changes'}</strong><small>${itemCount(n)} total</small>` :
+      `<strong>${itemCount(n)}</strong>`;
     if (lastCount !== null && lastCount !== n) {
       c.classList.remove('ba-count-pop');
       void c.offsetWidth;
@@ -348,21 +470,24 @@
     saveDraft();
     article.classList.toggle('is-selected', !!n);
     article.classList.toggle('ba-removed', !!before(id) && !n);
-    // A correction that returns to the original amount no longer belongs in
-    // the changed-lines preview. The full order remains available in Edit.
-    if (view === 'review' && prior() && n === before(id)) {
-      const group = article.closest('.ba-product-group');
-      article.remove();
-      if (group && !group.querySelector('[data-product]')) group.remove();
-      if (!el.querySelector('[data-product]')) el.querySelector('#reviewLines').innerHTML = '<div class="ba-notice">No changes remain. Go back to edit products.</div>';
-    // The stepper remains mounted for rapid repeated taps and keyboard focus.
-    } else if (input && (n || !before(id)) && (n || (view !== 'review' && category !== '_basket') || !explicit)) {
-      if (explicit) input.value = n || '';
+    if (!stale.size) el.querySelector('[data-stale-note]')?.remove?.();
+    // A rapid sequence of taps may pass through the original amount.
+    // Only changed() determines which lines are sent.
+    if (input && (n || !before(id)) && (n || (view !== 'review' && category !== '_basket') || !explicit)) {
+      if (explicit) {
+        input.value = n || '';
+        if (input.classList) {
+          input.classList.remove('ba-count-pop');
+          void input.offsetWidth;
+          input.classList.add('ba-count-pop');
+        }
+      }
       input.setCustomValidity('');
       article.querySelector('.ba-error').textContent = '';
       article.querySelector('[data-op=minus]').disabled = n <= (before(id) ? 1 : 0);
       article.querySelector('[data-op=plus]').disabled = n >= 9999;
-      article.querySelector('.ba-delta').innerHTML = prior() && before(id) !== n ? delta('', before(id), n) : '';
+      article.querySelector('.ba-delta').innerHTML = prior() && before(id) !== n ? delta('', before(id), n) :
+        (prior() && view === 'review' ? 'Unchanged' : '');
     } else if (!n && !before(id) && (view === 'review' || category === '_basket')) {
       const group = article.closest('.ba-product-group');
       article.remove();
@@ -392,14 +517,14 @@
     view = 'review';
     const list = (prior() ? changed() : ids()).map(product);
     paint(`${header(prior() ? 'Preview changes' : 'Review order')}
-      ${prior() ? orderInfo(prior()) + late() : ''}
+      ${prior()?.departedAt ? '<div class="ba-notice ba-warn">Driver left at '+esc(time(prior().departedAt))+'.</div>' : ''}
       <div class="ba-card ba-pad ba-review-meta">
         <div class="ba-row"><div><b>${esc(draft.staff)}</b><small>${esc(dateText(draft.date))}</small></div>
         ${button('back','Edit items','ba-link','editBtn')}</div>
         ${draft.notes ? `<p class="ba-notice">${esc(draft.notes)}</p>` : ''}
       </div>
       <div class="ba-review-overview"><h2>${prior() ? 'Changed products' : 'Items in your order'}</h2>
-      <p class="ba-sub">${prior() ? 'Only changed quantities will be sent to the driver.' : 'Check the quantities before submitting.'}</p></div>
+      ${prior() ? '<p class="ba-sub">Only changes will be sent to the driver.</p>' : ''}</div>
       <div class="ba-list" id="reviewLines">${rows(list)}</div>
       ${prior()?.departedAt ? '<label class="ba-confirm-late ba-notice ba-warn"><input type="checkbox" id="lateConfirmed"><span>I understand the driver has left and my additions may miss this delivery.</span></label>' : ''}
       ${dock()}`);
@@ -425,7 +550,10 @@
   }
   async function refresh() {
     await load();
-    if (view === 'saved') return saved(data.orders.find(o => o.id === receipt.id) || receipt, receiptJustSaved);
+    if (view === 'saved') {
+      const current = data.orders.find(o => o.id === receipt.id);
+      return current ? saved(current, false, true) : home('This order is no longer available. Check the latest order.');
+    }
     if (!draft) return home();
     notice = '';
     if (prior()) {
@@ -445,7 +573,7 @@
     view = 'pending';
     paint(`${header('Confirmation pending', false)}
       ${warn('Your order may already be saved. Retry the same request to check its receipt. It will not create a second order.')}
-      <div class="ba-card ba-pad ba-order-card"><b>${esc(pending.payload.staff)}</b><small>${esc(dateText(draft.date))} · ${pending.payload.items.length} items</small></div>
+      <div class="ba-card ba-pad ba-order-card"><b>${esc(pending.payload.staff)}</b><small>${esc(dateText(draft.date))} · ${itemCount(pending.payload.items.length)}</small></div>
       ${button('retry','Check confirmation','ba-primary','retryBtn')}`);
   }
   function confirmAction(title, message, accept, destructive = false) {
@@ -455,13 +583,13 @@
     dialog.className = 'ba-dialog';
     dialog.setAttribute('aria-label', title);
     dialog.innerHTML = `<h2>${esc(title)}</h2><p>${esc(message)}</p><div class="ba-dialog-actions">
-      <button type="button" data-choice="cancel" autofocus>Keep editing</button><button type="button" data-choice="accept" class="${destructive ? 'ba-danger' : 'ba-primary'}">${esc(accept)}</button></div>`;
+      <button type="button" data-choice="cancel" autofocus>${destructive ? 'Keep draft' : 'Keep editing'}</button><button type="button" data-choice="accept" class="${destructive ? 'ba-danger' : 'ba-primary'}">${esc(accept)}</button></div>`;
     return new Promise(resolve => {
       const finish = result => { dialog.close(); dialog.remove(); resolve(result); };
       dialog.querySelector('[data-choice=cancel]').addEventListener('click',()=>finish(false));
       dialog.querySelector('[data-choice=accept]').addEventListener('click',()=>finish(true));
       dialog.addEventListener('cancel',event=>{event.preventDefault();finish(false);});
-      document.body.appendChild(dialog);dialog.showModal();
+      el.appendChild(dialog);dialog.showModal();
     });
   }
   async function submit() {
@@ -511,12 +639,14 @@
   }
 
   async function open(orderMode) {
+    const expected = orderMode === 'correct' ? (view === 'saved' ? receipt?.id : latest()?.id) : null;
     await load();
     pending = get('pending');
     if (pending) { draft = pending.draft; return retryScreen(); }
     if (orderMode === 'new') return start(null);
     if (orderMode === 'status' && latest()) return saved(latest());
     if (orderMode === 'correct') {
+      if (expected && expected !== latest()?.id) return home('A newer order is available. Check the latest order before editing.');
       if (latest()) return start(latest());
       view = 'empty';
       paint(`${header('No order to correct')}<div class="ba-card ba-empty"><p>Create a new order first, then make any corrections here.</p>${button('new','Create New Order','ba-primary','newOrder')}</div>`);
@@ -525,8 +655,10 @@
   async function run(task, trigger = null, loading = 'Checking…') {
     if (busy) return;
     busy = true;
-    const original = trigger?.innerHTML;
-    if (trigger) { trigger.classList.add('is-busy'); trigger.innerHTML = `<span class="ba-wait">${esc(loading)}</span>`; }
+    if (trigger) {
+      trigger.classList.add('is-busy');
+      trigger.setAttribute('aria-description',loading);
+    }
     el.inert = true;
     el.setAttribute?.('aria-busy','true');
     try { await task(); }
@@ -535,15 +667,19 @@
       else Portal.toast(error.message);
     } finally {
       busy = false; el.inert = false; el.removeAttribute?.('aria-busy');
-      if (trigger?.isConnected) { trigger.innerHTML = original; trigger.classList.remove('is-busy'); }
+      if (trigger?.isConnected) {
+        trigger.removeAttribute('aria-description');
+        trigger.classList.remove('is-busy');
+        trigger.focus({preventScroll:true});
+      } else if (trigger && task === refresh) el.querySelector?.('#refreshBtn')?.focus({preventScroll:true});
       else if (trigger) el.querySelector?.('h1')?.focus({preventScroll:true});
     }
   }
   function filter(field, value) {
-    const order = ['brand','sweetness','size','style','variant'];
+    const order = Object.keys(facetLabels);
     for (const later of order.slice(order.indexOf(field)+1)) delete filters[later];
     filters[field] = filters[field] === value ? '' : value;
-    facetsOpen = true; page = 0;
+    page = 0;
     browse();
   }
   el.addEventListener('input', e => {
@@ -552,14 +688,24 @@
     if (t.id === 'productSearch') {
       if (invalidQty()) { t.value = search; return invalidQty().focus(); }
       search = t.value;
-      if (category === '_basket' && search) {
-        category = ''; browseCategory = '';
-      }
-      filters = {};
       page = 0;
-      return browse();
+      browse();
+      revealResults();
     }
-    if (t.id === 'orderNotes') { draft.notes = t.value; saveDraft(); }
+    if (t.id === 'orderNotes') {
+      draft.notes = t.value;
+      el.querySelector('#noteLabel').textContent = draft.notes ? 'Order notes' : 'Add notes (optional)';
+      saveDraft();
+    }
+  });
+  el.addEventListener('focusin',e => {
+    if (e.target.matches('input[type=number]')) e.target.select();
+  });
+  el.addEventListener('keydown',e => {
+    if (e.key === 'Enter' && e.target.matches('#productSearch,input[type=number]')) {
+      e.preventDefault();
+      if (e.target.validity.valid) e.target.blur();
+    }
   });
   el.addEventListener('change', e => {
     const t = e.target;
@@ -570,22 +716,29 @@
     if (t.id === 'staff' || t.id === 'orderDate') {
       if (t.id === 'staff') draft.staff = t.value;
       else draft.date = t.value;
+      el.querySelector('#staffName').textContent = draft.staff || 'Select staff';
+      el.querySelector('#dayName').textContent = dateShort(draft.date);
       saveDraft();
       el.querySelector('#formError').textContent = '';
       return;
     }
     if (t.id === 'category') {
       if (invalidQty()) { t.value = category; return invalidQty().focus(); }
-      category = t.value; browseCategory = category;
-      el.querySelector('#productSearch').value = search = '';
-      filters = {}; facetsOpen = false;
+      category = t.value;
+      filters = {};
       page = 0;
       return browse();
     }
     if (t.dataset.filter) { if (invalidQty()) return invalidQty().focus(); const field=t.dataset.filter; filter(field,t.value); el.querySelector('[data-filter="'+field+'"]')?.focus({preventScroll:true}); return; }
   });
-  el.addEventListener('toggle', e => { if(e.target.id === 'facets') facetsOpen = e.target.open; }, true);
+  el.addEventListener('toggle', e => {
+    if(e.target.matches?.('.ba-notes-field')) notesOpen = e.target.open;
+  }, true);
   el.addEventListener('click', e => {
+    if (e.target.id === 'orderDate') {
+      try { e.target.showPicker?.(); } catch { /* Keep native date input in embedded frames. */ }
+      return;
+    }
     const b = e.target.closest('[data-op]');
     if (!b || busy) return;
     const op = b.dataset.op;
@@ -599,30 +752,45 @@
         return change(article, target, true);
       }
     }
-    if (['next','prev','filter','refresh','back','in-order','all-products','clear-search','reset-browse','clear-filters'].includes(op) && invalidQty()) return invalidQty().focus();
+    if (['next','filter','filters','refresh','back','in-order','all-products','clear-search','reset-browse','reset-facets','clear-filters'].includes(op)
+        && invalidQty()) return invalidQty().focus();
     if (op === 'all-products' || op === 'in-order') return setBrowseMode(op === 'in-order');
-    if (op === 'clear-search' || op === 'reset-browse') {
-      search = ''; filters = {}; facetsOpen = false; page = 0;
-      if (op === 'reset-browse') category = browseCategory = '';
-      el.querySelector('#productSearch').value = ''; browse(); el.querySelector('#productSearch').focus({preventScroll:true}); return;
+    if (op === 'filters') return showFilters();
+    if (op === 'cancel-filters' || op === 'apply-filters') return finishFilters(op === 'apply-filters');
+    if (op === 'clear-filters' || op === 'reset-facets') {
+      filters = {}; category = ''; page = 0; browse();
+      if (op === 'reset-facets') revealResults();
+      return;
     }
-    if (op === 'clear-filters') { filters = {}; page = 0; return browse(); }
+    if (op === 'find-all') {
+      basketState=position();
+      return restore({...emptyBrowser(),search});
+    }
+    if (op === 'clear-search' || op === 'reset-browse') {
+      search = ''; page = 0;
+      if (op === 'reset-browse') { category = ''; filters = {}; }
+      const field=el.querySelector('#productSearch');
+      field.value = ''; browse(); revealResults();
+      field.focus({preventScroll:true});
+      return;
+    }
     if (op === 'filter') {
       const {field,value} = b.dataset;
       filter(field,value);
       Array.from(el.querySelectorAll('[data-op=filter]')).find(x=>x.dataset.field===field && x.dataset.value===value)?.focus({preventScroll:true});
       return;
     }
-    if (op === 'next' || op === 'prev') {
-      page += op === 'next' ? 1 : -1;
+    if (op === 'next') {
+      const firstNew = ++page * pageSize;
       browse();
-      return el.querySelector('#list').scrollIntoView({block:'start',behavior:'auto'});
+      const row = el.querySelectorAll('[data-product]')[firstNew];
+      if (row && e.detail === 0) { row.tabIndex = -1; row.focus({preventScroll:true}); }
+      return;
     }
     if (['home','new','correct','status'].includes(op)) return run(() => open(op),b);
-    if (op === 'resume') return edit();
     if (op === 'back') { edit(false); window.scrollTo(0,editScroll); return; }
     if (op === 'discard') return run(async()=>{
-      if (!await confirmAction('Discard this draft?','Your unsaved quantities will be removed from this device. Submitted orders are not affected.','Discard draft',true)) return;
+      if (!await confirmAction('Discard this draft?','This clears your unsent changes. Submitted orders stay as they are.','Discard draft',true)) return;
       localStorage.removeItem(storageKey(draftKey()));
       return prior() ? home() : start(null, true);
     });

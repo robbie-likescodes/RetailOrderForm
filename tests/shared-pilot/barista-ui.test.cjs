@@ -26,26 +26,34 @@ const makeOrder = (overrides={})=>({
   events:[{type:'create',revision:1,actor:person,at:'2026-12-28T18:00:00Z',changes:[{name:'Ice',to:6}]}],...overrides
 });
 function node() {
-  const classes=new Set();
+  const classes=new Set(),handlers=new Map();
   return {innerHTML:'',textContent:'',value:'',hidden:false,disabled:false,dataset:{},style:{},validity:{badInput:false},
     classList:{add:x=>classes.add(x),remove:x=>classes.delete(x),toggle:(x,on)=>on?classes.add(x):classes.delete(x)},
     focus(){this.focused=true},setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]},
-    setCustomValidity(s){this.invalid=s},addEventListener(){},scrollIntoView(){},matches(){return false}};
+    setCustomValidity(s){this.invalid=s},
+    addEventListener(type,handler){if(!handlers.has(type)) handlers.set(type,[]); handlers.get(type).push(handler)},
+    async emit(type,target){for(const handler of handlers.get(type)||[])await handler({target,preventDefault(){}})},
+    closest(){return null},getBoundingClientRect(){return {top:0,bottom:0,height:0}},
+    scrollIntoView(){},matches(){return false}};
 }
-async function fixture({orders=[],staff=[person],send}={}) {
+async function fixture({orders=[],staff=[person],products=catalog,send}={}) {
   const container=node(), parts=new Map(), storage=new Map(), calls=[], messages=[];
   const doc={activeElement:null,createElement:()=>node(),addEventListener(){}};
   container.querySelector = k => {
     if (k === 'input[type=number]:invalid') return null;
-    if (!parts.has(k)) parts.set(k,node());
+    if (!parts.has(k)) {const part=node(); if(k.startsWith('#'))part.id=k.slice(1);parts.set(k,part)}
     return parts.get(k);
   };
   container.querySelectorAll=()=>[];
-  let data={shop:'Lake Otis',shops:['Lake Otis'],products:catalog,staff,orders};
+  let data={shop:'Lake Otis',shops:['Lake Otis'],products,staff,orders};
   const localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
   const escape = v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const ctx=vm.createContext({document:doc,localStorage,Date,Intl,scrollTo(){},
-    Portal:{el:container,esc:escape,time:()=> 'Dec 28, 9:00 AM',day:()=> '2026-12-28',id:()=> 'unique-test-retry',
+  let sequence=0;
+  const ctx=vm.createContext({document:doc,localStorage,Date,Intl,scrollY:0,
+    scrollTo(x,y){ctx.scrollY=typeof x==='object'?x.top:y},
+    requestAnimationFrame(fn){fn();return 1},cancelAnimationFrame(){},
+    matchMedia:()=>({matches:true}),setTimeout,clearTimeout,
+    Portal:{el:container,esc:escape,time:()=> 'Dec 28, 9:00 AM',day:()=> '2026-12-28',id:()=> 'unique-test-retry-'+(++sequence),
       read: async()=>JSON.parse(JSON.stringify(data)),
       send:async(a,p)=>{calls.push(JSON.parse(JSON.stringify({a,p})));if(send)return send(a,p,calls);return makeOrder()},
       toast:s=>messages.push(s)},confirm:()=>true});
@@ -59,12 +67,29 @@ async function fixture({orders=[],staff=[person],send}={}) {
     item.contains=()=>false;item.closest=()=>null;item.remove=()=>{item.removed=true};
     return item;
   };
-  return {ui:ctx.ui,container,parts,storage,calls,messages,article,setData:d=>data=d};
+  async function field(id,value,type='input') {
+    const target=container.querySelector('#'+id);
+    target.value=value;
+    await container.emit(type,target);
+  }
+  async function click(op) {
+    const trigger=node();
+    trigger.dataset.op=op;
+    trigger.closest=selector=>selector==='[data-op]'?trigger:null;
+    await container.emit('click',trigger);
+    await new Promise(setImmediate);
+  }
+  function listed() {
+    return Array.from(parts.get('#list').innerHTML.matchAll(/data-product="([^"]+)"/g),m=>m[1]);
+  }
+  return {ui:ctx.ui,container,parts,storage,calls,messages,article,field,click,listed,
+    scroll:y=>ctx.scrollTo(0,y),position:()=>ctx.scrollY,setData:d=>data={...data,...d}};
+
 }
 test('barista landing, empty correction and signed-in new order have simple navigation',async()=>{
   const {ui,container}=await fixture();
-  assert.match(container.innerHTML,/Create New Order/);
-  assert.match(container.innerHTML,/Create Order Corrections/);
+  assert.match(container.innerHTML,/New order/);
+  assert.match(container.innerHTML,/Edit last order/);
   await ui.open('correct');assert.match(container.innerHTML,/No order to correct/);
   await ui.open('new');
   assert.equal(ui.state().draft.staff,person);
@@ -113,8 +138,11 @@ test('quantity stepper keeps the same input mounted, validates decimals and trac
 test('home remembers draft and resumes exact quantities; correction previews only changed lines',async()=>{
   const {ui,container,article}=await fixture();
   await ui.open('new');ui.change(article('7'),'6',true);
-  await ui.open('home');assert.match(container.innerHTML,/Continue your saved draft/);
-  await ui.open('new');assert.match(container.innerHTML,/Resume order\?/);
+  await ui.open('home');assert.match(container.innerHTML,/Resume draft/);
+  assert.match(container.innerHTML,/1 item · Unsent/);
+  assert.match(container.innerHTML,/Start fresh instead/);
+  await ui.open('new');assert.equal(ui.state().view,'edit');
+  assert.equal(ui.state().category,'_basket');
   assert.equal(ui.state().draft.qty['7'],6);
   const prior=makeOrder({lines:[{...catalog[0],qty:6,picked:4,delivered:null},{...catalog[1],qty:3,picked:null,delivered:null}]});
   const f=await fixture({orders:[prior]});
@@ -167,4 +195,109 @@ test('completed deliveries display status and history with no correction action'
   assert.match(container.innerHTML,/Delivery closed/);
   assert.match(container.innerHTML,/Order history/);
   assert.doesNotMatch(container.innerHTML,/id="correctOrder"/);
+});
+test('catalog search puts exact names first and treats 16 oz and 16oz alike',async()=>{
+  const f=await fixture({products:[
+    product('23','Pumpkin Spice','Syrups','1 Liter','Pumpkin Spice'),
+    product('24','16oz. Hot Cups','Cups','unit',''),
+    product('25','16 oz Cold Cups','Cups','unit',''),
+    product('26','12 oz Cold Cups','Cups','unit',''),
+    ...catalog
+  ]});
+  await f.ui.open('new');
+  await f.field('productSearch','ice');
+  assert.equal(f.listed()[0],'7','Ice should appear ahead of Pumpkin Spice');
+  for(const q of ['16 oz','16oz']) {
+    await f.field('productSearch',q);
+    assert.deepEqual(f.listed().sort(),['24','25']);
+  }
+});
+test('basket search stays in the order and returning restores catalog search, category, page and scroll',async()=>{
+  const products=Array.from({length:48},(_,i)=>product('s'+i,'Seasonal syrup '+i,'Syrups','1 Liter',''));
+  const f=await fixture({products:[...catalog,...products]});
+  await f.ui.open('new');
+  f.ui.change(f.article('7'),6,true);
+  await f.field('category','Syrups','change');
+  await f.field('productSearch','seasonal');
+  const first=f.listed();
+  assert(first.length);
+  await f.click('next');
+  const second=f.listed();
+  assert(second.length);assert.notDeepEqual(second,first);
+  f.scroll(580);
+  await f.click('in-order');
+  assert.deepEqual(f.listed(),['7']);
+  await f.field('productSearch','apple');
+  assert.deepEqual(f.listed(),[],'no unselected apple syrup should appear in the basket');
+  await f.field('productSearch','ice');
+  assert.deepEqual(f.listed(),['7']);
+  f.scroll(110);
+  await f.click('all-products');
+  assert.equal(f.parts.get('#category').value,'Syrups');
+  assert.equal(f.parts.get('#productSearch').value,'seasonal');
+  assert.deepEqual(f.listed(),second);
+  assert.equal(f.position(),580);
+});
+test('correction review keeps the same row while stepping through its original quantity',async()=>{
+  const f=await fixture({orders:[makeOrder()]});
+  await f.ui.open('correct');
+  f.ui.change(f.article('7'),7,true);
+  f.ui.review();
+  const ice=f.article('7'),field=ice.querySelector('input');
+  f.ui.change(ice,6,true);
+  assert(!ice.removed,'reaching the original amount must not remove the focused control');
+  assert.equal(ice.innerHTML,'','the stepper should remain mounted');
+  assert.equal(field.value,6);
+  assert(f.ui.validation(),'unmodified quantities cannot be sent as a correction');
+  f.ui.change(ice,5,true);
+  assert.equal(field.value,5);
+  assert.equal(f.ui.validation(),'');
+  await f.ui.submit();
+  assert.deepEqual(f.calls[0].p.items,[{id:'7',qty:5}]);
+});
+test('a correction opened from a receipt never silently switches to another order',async()=>{
+  const original=makeOrder(),latest=makeOrder({id:'LO-TEST-NEWER'});
+  const f=await fixture({orders:[original]});
+  await f.ui.open('status');
+  assert.match(f.container.innerHTML,/LO-TEST-EXAMPLE/);
+  f.setData({orders:[latest,original]});
+  await f.click('correct');
+  assert.notEqual(f.ui.state().draft?.order?.id,latest.id);
+  assert.equal(f.calls.length,0);
+  assert.match([f.container.innerHTML,...f.messages].join(' '),/newer order|latest order|another order|new order|different order/i);
+});
+test('delivery status distinguishes what the driver picked from what arrived',async()=>{
+  const order=makeOrder({lines:[{...catalog[0],qty:6,original:6,picked:4,delivered:3,reason:'Out of stock'}],
+    departedAt:'2026-12-28T19:00:00Z',completedAt:'2026-12-28T20:00:00Z'});
+  const f=await fixture({orders:[order]});
+  await f.ui.open('status');
+  const text=f.container.innerHTML.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
+  assert.match(text,/Ice/);
+  assert.match(text,/\bpicked\b/i);
+  assert.match(text,/\bdelivered\b/i);
+  assert.match(text,/\b4\b/);assert.match(text,/\b3\b/);
+  assert.doesNotMatch(f.container.innerHTML,/id="correctOrder"/);
+});
+test('after a lost response and a stale correction retry, the next submission uses the updated version',async()=>{
+  const order=makeOrder(),latest=makeOrder({version:2,lines:[{...order.lines[0],picked:4}]});
+  const f=await fixture({orders:[order],send:(_a,_p,calls)=>{
+    if(calls.length===1)throw Error('connection lost');
+    if(calls.length===2)throw Object.assign(Error('The order has changed.'),{status:409});
+    return makeOrder({version:3,revision:2});
+  }});
+  await f.ui.open('correct');
+  f.ui.change(f.article('7'),4,true);
+  f.ui.review();await f.ui.submit();
+  assert.match(f.container.innerHTML,/id="retryBtn"/);
+  f.setData({orders:[latest]});
+  await f.click('retry');
+  assert.deepEqual(f.calls[1],f.calls[0]);
+  assert(![...f.storage.keys()].some(k=>k.endsWith('.pending')));
+  assert.equal(f.ui.state().draft.order.version,2);
+  assert.equal(f.ui.state().draft.qty['7'],4);
+  await f.click('review');await f.click('submit');
+  assert.equal(f.calls.length,3);
+  assert.equal(f.calls[2].p.version,2);
+  assert.notEqual(f.calls[2].p.requestId,f.calls[0].p.requestId);
+  assert.deepEqual(f.calls[2].p.items,[{id:'7',qty:4}]);
 });

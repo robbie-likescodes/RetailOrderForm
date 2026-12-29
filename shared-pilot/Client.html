@@ -8,7 +8,7 @@
 <style>
 body{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
 .brand-inner{padding:10px 14px;gap:8px}.brand-name{font-size:clamp(18px,5.4vw,22px);white-space:nowrap}.brand-role{font-size:13px;padding-left:8px;min-width:0}.brand-test{letter-spacing:.3px;white-space:nowrap}
-main{width:min(100%,540px);margin:auto;padding:22px 16px;overflow:auto}
+main{width:min(100%,510px);margin:auto;padding:24px 18px;overflow:auto}main h1{font-size:30px;letter-spacing:-.04em}main p{color:#536760;font-size:15px}main button[data-role]{font-size:18px;background:#fff;color:#17352c;box-shadow:0 3px 12px #17352706}main button[data-role] small{font-size:14px;margin-top:3px}main button[data-role=barista]{color:white;background:#175744}main button[data-role=barista] small{color:#e3ede6}
 main button{width:100%;text-align:left;display:block;padding:15px;margin:8px 0;border-radius:14px;min-height:52px;transition:background-color 150ms ease,transform 130ms ease}main button:active:not(:disabled){transform:scale(.98)}
 main small{display:block;font-weight:400;color:var(--muted)}
 nav{display:flex;gap:6px;padding:6px 10px;background:white;border-bottom:1px solid var(--line)}
@@ -39,6 +39,7 @@ iframe{width:100%;flex:1;min-height:0;border:0}
   const assets = /* ROLE_ASSETS */ null;
   const nav = document.querySelector('nav');
   const buttons = Array.from(document.querySelectorAll('button[data-role]'));
+  const switcher = document.getElementById('pilotRole');
   const status = document.getElementById('status');
   const retry = document.getElementById('retry');
   let session, frame, saving = false, persistent = false;
@@ -60,6 +61,7 @@ iframe{width:100%;flex:1;min-height:0;border:0}
     try {
       localStorage.setItem(prefix+'probe','1');
       localStorage.removeItem(prefix+'probe');
+      document.getElementById('storage').hidden=true;
       persistent=true;
       return {getItem:k=>localStorage.getItem(prefix+k),
         setItem:(k,v)=>localStorage.setItem(prefix+k,v),removeItem:k=>localStorage.removeItem(prefix+k)};
@@ -72,7 +74,7 @@ iframe{width:100%;flex:1;min-height:0;border:0}
   function closeSession(error) {
     frame?.remove(); frame=null; session=null;
     window.pilotDrafts=null;
-    nav.hidden=true;
+    nav.hidePopover?.(); nav.hidden=true; switcher.hidden=true;
     document.querySelector('main').hidden=false;
     document.getElementById('choices').hidden=true;
     document.getElementById('account').hidden=true;
@@ -113,9 +115,12 @@ iframe{width:100%;flex:1;min-height:0;border:0}
   }
   function open(role) {
     if(!session||saving||!session.roles.includes(role)||!Object.prototype.hasOwnProperty.call(assets,role))return;
-    if(role==='barista'&&!persistent){status.textContent='Enable browser storage to safely retry barista orders.';return;}
+    if(role==='barista'&&!persistent){nav.hidePopover?.();document.getElementById('storage').hidden=false;status.textContent='Enable browser storage to safely retry barista orders.';retry.hidden=false;return;}
     document.querySelector('main').hidden=true;
-    nav.hidden=session.roles.length===1;
+    document.getElementById('account').hidden=true;
+    nav.hidePopover?.();
+    switcher.textContent=role[0].toUpperCase()+role.slice(1);
+    switcher.hidden=nav.hidden=session.roles.length===1;
     for(const b of buttons){
       b.hidden=!session.roles.includes(b.dataset.role);
       b.disabled=b.dataset.role===role;
@@ -126,7 +131,7 @@ iframe{width:100%;flex:1;min-height:0;border:0}
     frame.title='Lake Otis '+role;frame.dataset.role=role;
     const [css,code]=assets[role];
     frame.srcdoc='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+
-      document.getElementById('branding').textContent+'\n'+css+'</style></head><body><main id="app" aria-live="polite">Loading orders…</main>'+
+      document.getElementById('branding').textContent+'\n'+css+'</style></head><body><main id="app">Loading orders…</main>'+
       '<div id="notice" role="status" hidden></div><script>('+connect.toString()+')();\n(function(localStorage){\n'+code+
       '\n})(parent.pilotDrafts);<\/script></body></html>';
     document.body.append(frame);
