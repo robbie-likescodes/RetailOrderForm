@@ -56,7 +56,10 @@ def bundle(initial_role=None, wordmark=None):
         body = body.replace('window.addEventListener(', 'listen(window,')
         body = body.replace('navigator.onLine', 'true')
         apps.append(role + ':function(Portal,localStorage,listen,setInterval){\n' + body + '\n}')
+    # Note suggestions are separate from the approved catalog and pick lists.
+    suggestions = json.loads(source('pilot/office-requests.json'))
     script = ('const catalog=' + literal(data) + ';\n' + logic + '\n' +
+              'const officeRequests=' + literal(suggestions) + ';\n' +
               'const styles=' + literal(styles) + ';\nconst apps={\n' + ',\n'.join(apps) + '\n};\n' +
               source('tools/manager_sample.js') + '\n' + BRIDGE)
     if re.search(r'</script|https?://|\bfetch\(|google\.script|SpreadsheetApp|PropertiesService', script, re.I):
@@ -145,6 +148,7 @@ function open(role) {
   document.getElementById('app').replaceWith(el);
   window.scrollTo(0,0);
   window.Portal = {
+    officeRequests:role==='barista' ? officeRequests : undefined,
     managerExample:role==='manager'?()=>managerSample(catalog,today()):undefined,
     startManagerExample:firstOpen && window.location?.hash==='#manager',
     el, temporary:true, sampleOrder:loadSample, driverDrafts:role==='driver' ? driverDrafts : undefined,

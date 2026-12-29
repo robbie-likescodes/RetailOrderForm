@@ -1,7 +1,7 @@
 # Lake Otis barista experience
 
 The pilot uses fictional orders. The standalone Google test has seven products.
-The offline rehearsal uses the 427 active products available to Lake Otis
+The offline rehearsal uses the 431 active products available to Lake Otis
 in the pilot catalog. It keeps orders in memory and resets when reloaded.
 
 ## What to check on each screen
@@ -12,7 +12,8 @@ in the pilot catalog. It keeps orders in memory and resets when reloaded.
 | Home | The primary action is a new order, an unsent draft or an edit to today’s open order. The last order includes its status and a direct link to details. Completed deliveries have no edit action. |
 | Draft | Resume opens the draft in one tap. A draft with products opens to the selected items. Starting fresh requires confirmation. |
 | Details | A single approved identity is automatic. Multiple identities require selection. The delivery date uses the native picker. Expand notes only when needed. |
-| Catalog | Use the persistent search field or filter button. Search accepts alternate spacing for sizes and common sugar-free labels. Exact matches appear first. Show more expands the list in place. |
+| Catalog | Search by name, number, size or common terms such as Sharpies, copy paper and dog bones. Exact matches appear first. Plain paper is ordered by the ream. Receipt paper and terminal rolls each have their own line. |
+| Ask the office | In a new rehearsal order, search for a request such as gift cards, enter the quantity and tap Add note. Review or remove it before submitting. These notes require a regular order and have no effect on the pick list or reports. |
 | Filter sheet | Category reveals relevant choices. Short lists use selectable buttons. Long lists use native menus. Preview the result count, then apply or cancel. Cancel restores the earlier filters and position. |
 | In order | Search stays within the basket. An empty result offers to search all products. Each view remembers its search and scroll position. The badge counts distinct products. |
 | Quantities | Tap minus or plus, or enter a total. The stepper stays mounted for repeated taps. Units and brands appear below product names. Selected rows use a soft tint. |
@@ -32,6 +33,11 @@ buttons compress on press, and the count and receipt check respond briefly.
 Reduced-motion preferences suppress those effects.
 
 ## Verification
+
+The full rehearsal supplies note suggestions separately from its products.
+Review the suggestions when the approved list changes. The seven-product shared
+test has no suggestions. Search works only within the supplied products,
+selected filters and current view.
 
 The Node and Python suites cover order processing, permissions, recovery,
 search, quantities, draft handling, corrections, fulfillment and the compiled

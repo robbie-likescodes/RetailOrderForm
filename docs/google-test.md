@@ -6,7 +6,7 @@ Create a separate spreadsheet and a new Apps Script project bound to it. Leave t
 
 1. Use the supplied **Retail Order Form - TEST.xlsx**. To rebuild it from the catalog snapshot, run `python3 tools/build_test_workbook.py` with openpyxl installed. It writes to the folder above the repository.
 2. In a private folder in [Google Drive](https://drive.google.com/), choose **New → File upload**. Open the uploaded workbook with Google Sheets and choose **File → Save as Google Sheets**. If Drive already converted it, use the native spreadsheet.
-3. In the Google version, keep the name **Retail Order Form - TEST** exactly. Check **Share → General access → Restricted**. The first tab should say **RETAIL_ORDER_TEST_V1** in A1. Expect nine tabs, 427 test products, 30 categories and 311 columns on Orders. Order and contact tabs should only have headers. Product SKUs are synthetic. QuickBooks mappings are empty.
+3. In the Google version, keep the name **Retail Order Form - TEST** exactly. Check **Share → General access → Restricted**. The first tab should say **RETAIL_ORDER_TEST_V1** in A1. Expect nine tabs, 431 test products, 30 categories and 311 columns on Orders. Order and contact tabs should only have headers. Product SKUs are synthetic. QuickBooks mappings are empty.
 4. In this new spreadsheet, choose **Extensions → Apps Script**. Name the project **Retail Order Form - TEST**. An empty project should have only the initial Code.gs and a hidden manifest. If you see existing business code, close it and verify that you are in the new spreadsheet.
 
 ## 2. Choose a way to install the source
@@ -41,8 +41,8 @@ No terminal, cloud login or Apps Script API setting is needed for this option. I
 ## 3. Verify inside Google
 
 1. Once the modules have been installed, select **Setup.gs**. In the function list choose **setupLakeOtisTest**, then **Run**. Review the permissions for the test account. Google Sheets access is broad because Apps Script must open the selected workbook by ID. The project also reads the active account email for access checks. No mail access is needed.
-2. Check the execution log for **TEST ready | 427 products | 30 categories | 311 order columns**. Setup checks the marked workbook, stores its ID and the signed-in tester in Script Properties, and sets Anchorage time. Repeating it with the same test owner preserves orders.
-3. Choose **checkLakeOtisCatalog** and run it. Expect **TEST catalog OK | 427 active products | 30 active categories | 406 White Peach**. This reads through the project handlers without saving orders. Leave **Deploy** untouched.
+2. Check the execution log for **TEST ready | 431 products | 30 categories | 311 order columns**. Setup checks the marked workbook, stores its ID and the signed-in tester in Script Properties, and sets Anchorage time. Repeating it with the same test owner preserves orders.
+3. Choose **checkLakeOtisCatalog** and run it. Expect **TEST catalog OK | 431 active products | 30 active categories | 406 White Peach**. This reads through the project handlers without saving orders. Leave **Deploy** untouched.
 
 ## Access limits and next milestone
 

@@ -105,7 +105,7 @@ test('the private catalog check finds the expected 406 product without writing a
   categories.forEach((name,i) => book.sheets.Categories.appendRow([name,name,i+1,true]));
   products.forEach((p,i) => book.sheets.Products.appendRow([p.id,'TEST-'+p.id,p.name,p.category,p.unit,p.pack,'',i+1,p.active]));
   app.setup();
-  assert.equal(app.catalog(),'TEST catalog OK | 427 active products | 30 active categories | 406 White Peach');
+  assert.equal(app.catalog(),'TEST catalog OK | 431 active products | 30 active categories | 406 White Peach');
   assert.equal(book.sheets.Orders.getLastRow(),1);
   assert.equal(app.sent.length,0);
 });

@@ -36,7 +36,7 @@ function node() {
     closest(){return null},getBoundingClientRect(){return {top:0,bottom:0,height:0}},
     scrollIntoView(){},matches(){return false}};
 }
-async function fixture({orders=[],staff=[person],products=catalog,send}={}) {
+async function fixture({orders=[],staff=[person],products=catalog,send,officeRequests}={}) {
   const container=node(), parts=new Map(), storage=new Map(), calls=[], messages=[];
   const doc={activeElement:null,createElement:()=>node(),addEventListener(){}};
   container.querySelector = k => {
@@ -53,7 +53,7 @@ async function fixture({orders=[],staff=[person],products=catalog,send}={}) {
     scrollTo(x,y){ctx.scrollY=typeof x==='object'?x.top:y},
     requestAnimationFrame(fn){fn();return 1},cancelAnimationFrame(){},
     matchMedia:()=>({matches:true}),setTimeout,clearTimeout,
-    Portal:{el:container,esc:escape,time:()=> 'Dec 28, 9:00 AM',day:()=> '2026-12-28',id:()=> 'unique-test-retry-'+(++sequence),
+    Portal:{el:container,officeRequests,esc:escape,time:()=> 'Dec 28, 9:00 AM',day:()=> '2026-12-28',id:()=> 'unique-test-retry-'+(++sequence),
       read: async()=>JSON.parse(JSON.stringify(data)),
       send:async(a,p)=>{calls.push(JSON.parse(JSON.stringify({a,p})));if(send)return send(a,p,calls);return makeOrder()},
       toast:s=>messages.push(s)},confirm:()=>true});
@@ -72,9 +72,10 @@ async function fixture({orders=[],staff=[person],products=catalog,send}={}) {
     target.value=value;
     await container.emit(type,target);
   }
-  async function click(op) {
+  async function click(op,extra={}) {
     const trigger=node();
     trigger.dataset.op=op;
+    Object.assign(trigger.dataset,extra);
     trigger.closest=selector=>selector==='[data-op]'?trigger:null;
     await container.emit('click',trigger);
     await new Promise(setImmediate);
@@ -300,4 +301,118 @@ test('after a lost response and a stale correction retry, the next submission us
   assert.equal(f.calls[2].p.version,2);
   assert.notEqual(f.calls[2].p.requestId,f.calls[0].p.requestId);
   assert.deepEqual(f.calls[2].p.items,[{id:'7',qty:4}]);
+});
+
+// Exercise the rendered first page with the same approved rows as the offline pilot.
+const pilotCatalog = require('../../pilot/catalog.json');
+const shopProducts = pilotCatalog.products.filter(p=>p.active &&
+  pilotCatalog.categories.includes(p.category) && (p.shops || pilotCatalog.shops).includes('Lake Otis'));
+async function shopSearch(products=shopProducts) {
+  const f=await fixture({products});
+  await f.ui.open('new');
+  return async query=>{
+    await f.field('productSearch',query);
+    return f.listed();
+  };
+}
+test('office supplies can be found by common names without mixing up marker colors',async()=>{
+  const find=await shopSearch();
+  assert.equal((await find('scissors'))[0],'439');
+  for (const q of ['pen','pens']) assert.deepEqual(await find(q),['193']);
+  for (const text of ['sharpies','permanent markers']) {
+    const ids=await find(text);
+    assert(ids.includes('195') && ids.includes('196'),text);
+  }
+  assert.deepEqual(await find('silver sharpies'),['195']);
+  assert.deepEqual(await find('black sharpies'),['196']);
+});
+test('plain printer paper ranks ahead of receipt supplies and rolls stay identifiable',async()=>{
+  const find=await shopSearch();
+  assert.equal((await find('printer paper'))[0],'468');
+  assert.equal((await find('copy paper'))[0],'468');
+  assert((await find('receipt printer paper')).includes('197'));
+  assert((await find('terminal receipt paper')).includes('198'));
+});
+test('brand-specific gingerbread searches distinguish Monin from SHOTT',async()=>{
+  const find=await shopSearch();
+  assert.deepEqual(await find('Monin gingerbread'),['469']);
+  assert.deepEqual(await find('SHOTT gingerbread'),['349']);
+});
+test('everyday ordering terms surface the corresponding product on the first page',async()=>{
+  const find=await shopSearch();
+  for (const [text,id] of [
+    ['K cups','471'], ['apple cobbler muffins','470'], ['9 inch colossal straws','68'],
+    ['Spic and Span','204'], ['Hawaiian salted caramel','262'], ['8-12 cup coffee filters','222'],
+    ['eggnog','380'], ['skim milk','2'], ['dog bones','167'], ['drink trays','219'],
+    ['shot glasses','170'], ['large zip top bags','230']
+  ]) {
+    const ids=await find(text);
+    assert(ids.includes(id),`${text} should find #${id}, got [${ids}]`);
+  }
+});
+test('aliases only search the products supplied for the shop and omit held items',async()=>{
+  const find=await shopSearch(shopProducts.filter(p=>['195','219','349'].includes(p.id)));
+  assert.deepEqual(await find('sharpies'),['195']);
+  assert.deepEqual(await find('drink trays'),['219']);
+  assert.deepEqual(await find('gingerbread'),['349']);
+  for (const text of ['black sharpies','copy paper','Monin gingerbread','450','467']) {
+    assert.deepEqual(await find(text),[],text);
+  }
+  for (const id of ['450','467']) assert(!shopProducts.some(p=>p.id===id),`held product #${id}`);
+});
+
+const officeRequests=require('../../pilot/office-requests.json');
+test('office requests append to editable notes and never count as product lines',async()=>{
+  const f=await fixture({products:shopProducts,officeRequests});
+  await f.ui.open('new');
+  await f.field('orderNotes','Keep frozen');
+  await f.field('productSearch','gift cards');
+  assert.deepEqual(f.listed(),[]);
+  assert.match(f.parts.get('#list').innerHTML,/Ask the office/);
+  await f.field('topic0','10');
+  await f.click('office-note',{topic:'0'});
+  assert.equal(f.ui.state().draft.notes,'Keep frozen\nOffice review requested • Gift cards × 10');
+  assert.match(f.ui.validation(),/at least one product/);
+  assert.match(f.parts.get('#list').innerHTML,/Remove note for Gift cards/);
+  await f.click('office-note',{topic:'0'});
+  assert.equal(f.ui.state().draft.notes,'Keep frozen');
+  await f.click('office-note',{topic:'0'});
+  f.ui.change(f.article('468'),1,true);
+  f.ui.review(); await f.ui.submit();
+  assert.deepEqual(f.calls[0].p.items,[{id:'468',qty:1}]);
+  assert.match(f.calls[0].p.notes,/Gift cards × 10/);
+});
+test('note suggestions respect context, input limits and existing text',async()=>{
+  const f=await fixture({orders:[makeOrder()],officeRequests,products:shopProducts});
+  await f.ui.open('new');
+  for (const topic of officeRequests) {
+    await f.field('productSearch',topic.name);
+    assert.match(f.parts.get('#list').innerHTML,/Ask the office/,topic.name);
+    assert(!f.listed().some(id=>Number(id)>=450 && Number(id)<=467 || Number(id)>471));
+  }
+  await f.field('productSearch','gift cards');
+  await f.field('topic0','-4');
+  await f.click('office-note',{topic:'0'});
+  assert.equal(f.ui.state().draft.notes,'');
+  await f.field('orderNotes','a'.repeat(395));
+  await f.field('topic0','2');
+  await f.click('office-note',{topic:'0'});
+  assert.equal(f.ui.state().draft.notes,'a'.repeat(395));
+  await f.click('in-order');
+  await f.field('productSearch','gift cards');
+  assert.doesNotMatch(f.parts.get('#list').innerHTML,/Ask the office/);
+  await f.ui.open('correct');
+  await f.field('productSearch','gift cards');
+  assert.doesNotMatch(f.parts.get('#list').innerHTML,/Ask the office/);
+});
+test('each approved product can be found and selected using its name',async()=>{
+  const f=await fixture({products:shopProducts});
+  await f.ui.open('new');
+  for(const product of shopProducts) {
+    await f.field('productSearch',product.name);
+    assert.equal(f.listed()[0],product.id,product.name);
+    f.ui.change(f.article(product.id),1,true);
+    assert.equal(f.ui.state().draft.qty[product.id],1);
+    f.ui.change(f.article(product.id),0,true);
+  }
 });

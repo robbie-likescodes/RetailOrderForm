@@ -111,7 +111,7 @@ def build():
     catalog = json.loads((ROOT / "pilot" / "catalog.json").read_text(encoding="utf-8"))
     categories = catalog["categories"]
     products = catalog["products"]
-    if (len(products), len(categories)) != (427, 30):
+    if (len(products), len(categories)) != (431, 30):
         raise ValueError("The catalog changed. Confirm the new counts before creating a workbook.")
     if len({p["id"] for p in products}) != len(products) or {p["category"] for p in products} != set(categories):
         raise ValueError("Duplicate item numbers or unmatched product categories.")
@@ -155,7 +155,7 @@ def build():
         assert all(c.data_type != "f" for s in check for row in s for c in row)
     finally:
         check.close()
-    print(f"Validated {OUTPUT} with 9 tabs, 427 products, 30 categories and 311 order columns.")
+    print(f"Validated {OUTPUT} with 9 tabs, 431 products, 30 categories and 311 order columns.")
 
 
 if __name__ == "__main__":

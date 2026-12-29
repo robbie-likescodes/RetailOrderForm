@@ -343,21 +343,137 @@
     const rect=results.getBoundingClientRect(),edge=toolbar.getBoundingClientRect().bottom;
     if(rect.top<edge-3)window.scrollTo(0,Math.max(0,(window.scrollY||0)+rect.top-edge-6));
   }
-  const normalize = text => String(text??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
+  // Extra words are for lookup only. Always render and submit the shop's own row.
+  const aliases = {
+    2:'skim nonfat non fat', 3:'half n half', 4:'heavy whipping whip', 5:'whipped cream cans',
+    6:'concentrate 16oz', 9:'cold brew grounds grinds preground', 11:'decaf beans',
+    13:'nitro cans', 33:'cream base', 49:'12oz 16oz 20oz hot cup lids',
+    64:'dark mocha powder cocoa', 65:'white chocolate powder white mocha', 66:'milk chocolate mocha powder cocoa',
+    67:'7.75 inch', 68:'9 inch colossal multicolor', 69:'10.25 inch giant wrapped', 70:'12 inch',
+    71:'boba straws', 74:'oatmilk', 109:'banana nut', 120:'breakfast sandwich',
+    121:'breakfast sandwich', 122:'breakfast sandwich', 123:'ham and cheese sandwich',
+    124:'turkey sandwich', 129:'spiced chai', 136:'sugar in the raw',
+    146:'mexican mocha powder', 147:'frontline', 155:'seltzer sparkling water',
+    157:'sunny d', 167:'dog bones biscuits', 170:'shot glasses', 175:'cold foam frother',
+    182:'cold brew felt filters', 191:'post it postit notes', 192:'notepad',
+    193:'ink pens ballpoint zebra', 195:'permanent markers', 196:'permanent markers',
+    197:'receipt printer paper thermal rolls register', 198:'terminal receipt printer paper thermal rolls',
+    205:'down degreaser', 217:'cruizin caps splash sticks', 218:'cup sleeves',
+    219:'drink trays cup carriers', 220:'clear', 221:'clear', 222:'8 12 cup',
+    224:'plastic', 225:'plastic', 226:'plastic', 230:'zip top ziplock gallon',
+    231:'zip top ziplock', 232:'aluminum foil', 233:'cling wrap saran wrap',
+    260:'toasted marshmallow', 262:'natural hawaiian salted caramel', 275:'dragonfruit',
+    359:'passionfruit', 379:'0.25oz', 380:'eggnog', 386:'whipped cream chargers',
+    420:'ice salt', 421:'clean towels', 423:'egro cleaner', 425:'green apple boba',
+    427:'cold brew gallon jug', 429:'stirrers', 430:'whip dispenser', 435:'boba strainer',
+    436:'squeeze bottle', 437:'squeeze bottle', 438:'vitamix plunger', 439:'pairs of scissors shears',
+    440:'packing tape', 441:'bandaids', 447:'specials menu list', 448:'specials menu list',
+    468:'copy paper plain printing copier paper ream', 471:'kcups coffee pods keurig'
+  };
+  function alternate(p) {
+    if (p.category==='Cups' && /Cold/.test(p.name)) return 'ice iced clear';
+    if (p.category==='Lids' && /Cold/.test(p.name)) {
+      return 'ice iced clear '+(Number(p.id)>=50 && Number(p.id)<=52 ? '12oz 16oz 24oz 12 24' : '');
+    }
+    if (p.category==='Food Coloring') return 'food dye';
+    return aliases[p.id] || '';
+  }
+  const normalize = text => String(text??'').replace(/₂/g,'2').normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
     .toLowerCase().replace(/\b(?:sf|sugar[ -]*free|zero[ -]*sugar)\b/g,' sugarfree ')
-    .replace(/(\d)\s+(oz|ml|lb|liter)\b/g,'$1$2').replace(/[^a-z0-9]+/g,' ').trim();
+    .replace(/\bsharpies\b/g,'sharpie').replace(/\b(?:and|of)\b|&/g,' ')
+    .replace(/(\d)[ -]?(?:ounces?|oz)\b/g,'$1oz').replace(/(\d)\s+(ml|lb|liter)\b/g,'$1$2')
+    .replace(/[^a-z0-9]+/g,' ').trim();
+  function includesTerm(hay, term) {
+    // Short words inside longer labels are often unrelated (pens / dispenser,
+    // ice / office). Preserve partial product numbers and unit lookups.
+    if (/^(?:[a-z]{1,3}|pens)$/.test(term) && !/^(?:oz|ml|lb)$/.test(term)) {
+      return hay.split(' ').some(w=>w.startsWith(term));
+    }
+    if (hay.includes(term)) return true;
+    if (term.length<4 || !term.endsWith('s')) return false;
+    const singular = term.endsWith('ies') ? term.slice(0,-3)+'y' :
+      /(?:ches|sses|xes|shes)$/.test(term) ? term.slice(0,-2) : term.slice(0,-1);
+    const words=hay.split(' ');
+    return words.includes(singular) || words.includes(term.slice(0,-1));
+  }
+  const searchIndex = new WeakMap();
+  function indexed(p) {
+    if (!searchIndex.has(p)) {
+      const name=normalize(p.name), variant=normalize(p.variant);
+      const hay=[name,variant,normalize(p.brand),normalize(p.category),normalize(unit(p)),
+        normalize(facet(p,'sweetness')),p.id,normalize(alternate(p))].join(' ');
+      searchIndex.set(p,{name,variant,hay});
+    }
+    return searchIndex.get(p);
+  }
   function searchProducts(list) {
     const query=normalize(search);
     if (!query) return list;
     const terms=query.split(' ');
     return list.map(p=>{
-      const name=normalize(p.name), variant=normalize(p.variant);
-      const hay=[name,variant,normalize(p.brand),normalize(p.category),normalize(unit(p)),normalize(facet(p,'sweetness')),p.id].join(' ');
-      if(!terms.every(t=>hay.includes(t)))return null;
+      const {name,variant,hay}=indexed(p);
+      if(!terms.every(t=>includesTerm(hay,t)))return null;
       const score=name===query || p.id===query ? 0 : variant===query ? 1 : name.startsWith(query) ? 2 :
         terms.every(t=>hay.split(' ').includes(t)) ? 3 : 4;
       return {p,score};
     }).filter(Boolean).sort((a,b)=>a.score-b.score).map(match=>match.p);
+  }
+  // Suggestions are optional, shop-supplied text. They have no product ID and
+  // cannot generate a line, change a count, or make an empty order valid.
+  const topics = Portal.officeRequests || [];
+  const notePrefix = topic => 'Office review requested • '+topic.name+' × ';
+  function requestLine(topic) {
+    const prefix=notePrefix(topic);
+    return draft.notes.split('\n').find(s=>s.startsWith(prefix) && /^\d{1,4}$/.test(s.slice(prefix.length)));
+  }
+  function officePanel() {
+    const query=normalize(search);
+    if (!topics.length || prior() || category==='_basket' || query.length<3 || Object.values(filters).some(Boolean)) return '';
+    const terms=query.split(' ');
+    const hits=topics.filter(t=>{
+      const hay=normalize(t.name+' '+(t.terms || ''));
+      return (!category || category===t.category) && terms.every(word=>includesTerm(hay,word));
+    });
+    if (!hits.length) return '';
+    const controls=hits.map(t=>{
+      const i=topics.indexOf(t), name=esc(t.name), line=requestLine(t);
+      return `<div class="ba-request">
+        <b>${name}</b>
+        <div class="ba-request-actions">
+          ${line ? '<small>In notes × '+esc(line.slice(notePrefix(t).length))+'</small>' :
+            `<label>Qty <input id="topic${i}" aria-label="Requested quantity of ${name}" inputmode="numeric" type="text" maxlength="4" value="1"></label>`}
+          <button type="button" data-op="office-note" data-topic="${i}" aria-label="${line?'Remove note for':'Add note for'} ${name}">${line?'Remove':'Add note'}</button>
+        </div></div>`;
+    }).join('');
+    return `<section class="ba-card ba-pad ba-office"><h3>Ask the office</h3>
+      <small>These requests go in your notes for approval. Include at least one catalog item to submit an order.</small>${controls}</section>`;
+  }
+  function officeNote(index) {
+    const topic=topics[index];
+    if (!topic || prior() || view!=='edit' || category==='_basket') return;
+    const line=requestLine(topic);
+    let value;
+    if (line) value=draft.notes.split('\n').filter(s=>s!==line).join('\n');
+    else {
+      const field=el.querySelector('#topic'+index);
+      if (!field || !/^[1-9]\d{0,3}$/.test(field.value.trim())) {
+        field?.focus();
+        return Portal.toast('Enter a quantity from 1 to 9,999.');
+      }
+      value=[draft.notes,notePrefix(topic)+field.value.trim()].filter(Boolean).join('\n');
+      if (value.length>400) return Portal.toast('Shorten your order notes to fit this request.');
+    }
+    const notes=el.querySelector('#orderNotes');
+    notes.value=value;
+    setNotes(value);
+    browse();
+    el.querySelector('[data-topic="'+index+'"]')?.focus({preventScroll:true});
+    Portal.toast(line?'Request removed from notes.':'Added to order notes for office review.');
+  }
+  function setNotes(value) {
+    draft.notes=value;
+    el.querySelector('#noteLabel').textContent=value ? 'Order notes' : 'Add notes (optional)';
+    saveDraft();
   }
   function browse() {
     const basket=category==='_basket';
@@ -397,8 +513,9 @@
     const more=Math.min(pageSize,list.length-end);
     const out=el.querySelector('#list');
     const basketMiss=basket && search.trim();
+    const office=officePanel();
     out.innerHTML=list.length ? rows(list.slice(0,end))+
-      (more>0 ? `<button data-op="next" type="button" class="ba-more">Show ${more} more</button>` : '') :
+      (more>0 ? `<button data-op="next" type="button" class="ba-more">Show ${more} more</button>` : '')+office : office ||
       `<div class="ba-card ba-empty"><b>${basketMiss?'No match in this order':basket?'Nothing selected yet':'No matching products'}</b>
        ${basketMiss ? button('find-all','Search all products','ba-link') : basket ? button('all-products','Browse products','ba-link') : button('reset-browse','Clear search and filters','ba-link')}</div>`;
   }
@@ -693,9 +810,8 @@
       revealResults();
     }
     if (t.id === 'orderNotes') {
-      draft.notes = t.value;
-      el.querySelector('#noteLabel').textContent = draft.notes ? 'Order notes' : 'Add notes (optional)';
-      saveDraft();
+      setNotes(t.value);
+      if (topics.length && search && !invalidQty()) browse();
     }
   });
   el.addEventListener('focusin',e => {
@@ -742,6 +858,7 @@
     const b = e.target.closest('[data-op]');
     if (!b || busy) return;
     const op = b.dataset.op;
+    if (op==='office-note') return invalidQty() ? invalidQty().focus() : officeNote(b.dataset.topic);
     const article = b.closest('[data-product]');
     if (article) {
       const id = article.dataset.product;

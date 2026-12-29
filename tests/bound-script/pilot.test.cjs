@@ -62,7 +62,7 @@ test('owner-only Google rehearsal verifies the full handoff and removes only its
   const {ctx,call,create,props,logs}=fixture();
   assert(call('barista','create',create).ok);
   const before=[...props];
-  assert.match(ctx.runLakeOtisRehearsal(),/PASS Lake Otis .*427 products .*30 categories/);
+  assert.match(ctx.runLakeOtisRehearsal(),/PASS Lake Otis .*431 products .*30 categories/);
   assert.match(logs[0],/Non-owner or unidentified: 0/);
   assert.deepEqual([...props],before);
   assert.equal(call('manager').data.orders.length,1);

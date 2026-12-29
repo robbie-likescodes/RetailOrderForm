@@ -1574,6 +1574,16 @@
    "active": true
   },
   {
+   "id": "469",
+   "name": "Monin Gingerbread Syrup",
+   "category": "Syrups",
+   "unit": "bottle",
+   "pack": "",
+   "brand": "Monin",
+   "variant": "Gingerbread Syrup",
+   "active": true
+  },
+  {
    "id": "14",
    "name": "Gold",
    "category": "Lotus",
@@ -1971,6 +1981,16 @@
    "pack": "",
    "brand": "",
    "variant": "1# Midnight Sun",
+   "active": true
+  },
+  {
+   "id": "471",
+   "name": "K-Cups",
+   "category": "Coffee",
+   "unit": "box",
+   "pack": "",
+   "brand": "",
+   "variant": "K-Cups",
    "active": true
   },
   {
@@ -3084,6 +3104,16 @@
    "active": true
   },
   {
+   "id": "470",
+   "name": "Apple Cobbler Muffin",
+   "category": "Illusions Bakery",
+   "unit": "each",
+   "pack": "",
+   "brand": "",
+   "variant": "Apple Cobbler Muffin",
+   "active": true
+  },
+  {
    "id": "136",
    "name": "Raw Sugar",
    "category": "Sweeteners",
@@ -3871,6 +3901,16 @@
    "pack": "",
    "brand": "",
    "variant": "Deposit Bags",
+   "active": true
+  },
+  {
+   "id": "468",
+   "name": "Printer Paper",
+   "category": "Office Supplies",
+   "unit": "ream",
+   "pack": "",
+   "brand": "",
+   "variant": "Printer Paper",
    "active": true
   },
   {

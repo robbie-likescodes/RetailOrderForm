@@ -162,6 +162,16 @@ body:has(.ba-sheet[open]), body:has(.ba-dialog[open]) { overflow: hidden; }
 .ba .ba-chip { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; color: var(--ba-accent-deep); background: #e0eee6; border-radius: 16px; text-align: left; padding: 6px 12px; }
 .ba .ba-chip span { flex: none; font-size: 20px; }
 .ba .ba-list { display: grid; gap: 12px; }
+.ba .ba-office { display:grid; gap:8px; }
+.ba .ba-request, .ba .ba-request-actions, .ba .ba-request label {
+  display:flex; flex-wrap:wrap; gap:8px; align-items:center;
+}
+.ba .ba-request { border-top:1px solid var(--ba-line); padding-top:10px; justify-content:space-between; }
+.ba .ba-request-actions { flex:1 0 auto; max-width:100%; justify-content:flex-end; }
+.ba .ba-request input { width:66px; text-align:center; padding-inline:5px; }
+.ba .ba-request label { color:var(--ba-secondary); font-size:14px; }
+.ba .ba-request button { background:var(--ba-faint); color:var(--ba-accent-deep); }
+.ba .ba-review-meta .ba-notice { white-space:pre-wrap; }
 .ba .ba-more { color: var(--ba-accent); }
 .ba .ba-product-group { border: 1px solid var(--ba-line); border-radius: 17px; background: white; }
 .ba .ba-group { color: var(--ba-secondary); background: #edf1ed; padding: 9px 14px; font-weight: 680; font-size: 13px; border-radius: 16px 16px 0 0; letter-spacing: .005em; }

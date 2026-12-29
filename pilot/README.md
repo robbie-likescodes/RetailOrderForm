@@ -18,6 +18,6 @@ Use fictional orders on a single computer. The three role pages use a private lo
 
 ## Scope and tests
 
-The local server binds only to 127.0.0.1. Temporary role links do not verify individual employees. Lake Otis is the only ordering shop. The other shops appear for comparison. The snapshot contains 427 products, fictional staff and some generic units. Verify variant labels, packs and shop permissions before any real use. Drivers record delivery. Store confirmation and accounting remain separate.
+The local server binds only to 127.0.0.1. Temporary role links do not verify individual employees. Lake Otis is the only ordering shop. The other shops appear for comparison. The snapshot contains 431 products, fictional staff and some generic units. Verify variant labels, packs and shop permissions before any real use. Drivers record delivery. Store confirmation and accounting remain separate.
 
 Run `python3 -m unittest discover -s tests/pilot -v` from the repository root. For browser checks with Python Playwright and Chromium installed, run `python3 tests/pilot/browser.py`. These checks use temporary databases and cover changes before and after departure, manager exports and static pages staying offline.
