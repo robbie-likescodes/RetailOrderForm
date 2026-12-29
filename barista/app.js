@@ -9,7 +9,8 @@
   let category = '', search = '', filters = {}, page = 0, notice = '', busy = false;
   let updated = '', stale = new Set(), editScroll = 0, lastCount = null, notesOpen = false;
   let catalogState, basketState, previousFilters;
-  const latest = () => data.orders[0];
+  const latest = () => data.orders.find(o => o.shop === data.shop);
+  let shortages = new Map();
   const prior = () => draft?.order;
   const oldLine = id => prior()?.lines.find(l => l.id === id);
   const before = id => oldLine(id)?.qty || 0;
@@ -56,6 +57,16 @@
     if (data && data.shop !== result.shop) throw new Error('Shop changed. Reopen your own shop link.');
     data = result;
     products = new Map(data.products.map(p => [p.id, p]));
+    // Orders arrive newest first. Never skip an open or filled order to
+    // resurrect an older shortage. An unrecorded delivery is not zero.
+    const last = latest();
+    shortages = new Map();
+    if (last?.completedAt) {
+      for (const line of last.lines) {
+        if (Number.isInteger(line.qty) && Number.isInteger(line.delivered) &&
+            line.delivered >= 0 && line.qty > line.delivered) shortages.set(line.id,line);
+      }
+    }
     updated = time(new Date().toISOString());
   }
   const button = (op, text, klass = '', id = '') =>
@@ -240,6 +251,71 @@
     if (stale.size) category = '_basket';
     if (!data.staff.includes(draft.staff)) draft.staff = data.staff.length === 1 ? data.staff[0] : '';
   }
+  function reorderState(line) {
+    const {id} = line, p = products.get(id);
+    const missing = line.qty - line.delivered, current = qty(id);
+    const allowed = p && signature(p) === signature(line) && !stale.has(id);
+    const previous = draft.reorders?.[id];
+    const undo = previous?.source === latest().id && current === missing &&
+      Number.isInteger(previous.from) && previous.from >= 0 && previous.from < current;
+    return {allowed, missing, current, undo, remaining: missing - current};
+  }
+  function reorderRow(line) {
+    const {id, name, category, delivered} = line;
+    const {allowed, current, undo, remaining} = reorderState(line);
+    const syrup = category === 'Syrups' && !/\b(pump|syrup)\b/i.test(name);
+    const title = productTitle(syrup ? {...line,name:name+' syrup'} : line);
+    const reason = line.reason === 'Out of stock' && line.picked < line.qty ?
+      ' · <span class="ba-stock-reason">Out of stock</span>' : '';
+    const check = icon('M5 12l4 4L19 6');
+    let action;
+    if (!allowed) action = '<small class="ba-unavailable">Check with the office</small>';
+    else if (undo) action = `<button type="button" class="ba-again-undo" data-op="undo-reorder" data-id="${esc(id)}" aria-label="Undo request for ${esc(name)}">
+        <span>${check}${current} in order</span>Undo</button>`;
+    else if (remaining > 0) action = `<button type="button" data-op="reorder" data-id="${esc(id)}" aria-label="Add ${remaining} ${esc(name)} to this order">
+        Add ${remaining}${current ? '<small>'+current+' in order</small>' : ''}</button>`;
+    else action = `<span class="ba-included">${check}${current} in order</span>`;
+    return `<div class="ba-again-info">${title}
+      <small>${delivered} of ${line.qty} delivered${reason}</small></div>${action}`;
+  }
+  function reorderPanel() {
+    if (prior() || !shortages.size) return '';
+    const rows = [...shortages.values()].map(line =>
+      `<div class="ba-again-row" data-short="${esc(line.id)}">${reorderRow(line)}</div>`);
+    const extra = rows.length - 2;
+    return `<section class="ba-reorder" aria-labelledby="againHeading">
+      <div class="ba-again-heading"><h2 id="againHeading">${icon('M3 11a9 9 0 1 1 3 7M3 4v7h7')}Request again</h2>
+        <small>${esc(dateShort(latest().date))}</small></div>
+      ${rows.slice(0,2).join('')}
+      ${extra > 0 ? `<details><summary><span>${extra} more ${extra===1?'item':'items'} from last time</span></summary>${rows.slice(2).join('')}</details>` : ''}
+    </section>`;
+  }
+  function syncReorder(id, focus = false) {
+    if (view !== 'edit' || prior() || !shortages.has(id)) return;
+    const row = Array.from(el.querySelectorAll('[data-short]')).find(r=>r.dataset.short===id);
+    if (!row) return;
+    row.innerHTML = reorderRow(shortages.get(id));
+    if (focus) row.querySelector('button')?.focus({preventScroll:true});
+  }
+  function requestAgain(id, reverse) {
+    if (view !== 'edit' || prior() || !shortages.has(id)) return;
+    if (invalidQty()) return invalidQty().focus();
+    const line = shortages.get(id);
+    const {allowed, missing, current, undo, remaining} = reorderState(line);
+    if (!allowed || (reverse ? !undo : remaining <= 0)) return;
+    if (!reverse && !current && ids().length >= 100) return Portal.toast('There are already 100 products in this order.');
+    const target = reverse ? draft.reorders[id].from : missing;
+    if (!reverse) {
+      draft.reorders ??= {};
+      draft.reorders[id] = {source:latest().id,from:current};
+    }
+    setQuantity(id, target, !reverse);
+    browse();
+    count();
+    syncReorder(id,true);
+    el.querySelector('#formError').textContent = '';
+    Portal.toast(reverse ? 'Request undone.' : `Added ${remaining} × ${line.name}.`);
+  }
   function form() {
     const staff = data.staff.map(s => `<option ${draft.staff === s ? 'selected' : ''} value="${esc(s)}">${esc(s)}</option>`).join('');
     const identity = data.staff.length === 1;
@@ -266,6 +342,7 @@
     paint(`${header(prior() ? 'Order corrections' : 'New order')}
       ${late()}${warn(notice)}
       ${stale.size ? '<div data-stale-note>'+warn('Some products changed. Check the marked items in your order.')+'</div>' : ''}
+      ${reorderPanel()}
       ${form()}
       <div class="ba-toolbar">
         <div class="ba-segments" role="group" aria-label="Product view">
@@ -573,6 +650,14 @@
     const badge = el.querySelector('#basketBadge');
     if (badge) badge.textContent = String(n);
   }
+  function setQuantity(id,n,fromReminder = false) {
+    if (!fromReminder && draft.reorders) delete draft.reorders[id];
+    stale.delete(id);
+    draft.qty[id] = n;
+    if (n) draft.saved[id] = products.get(id);
+    else delete draft.saved[id];
+    saveDraft();
+  }
   function change(article, raw, explicit = false) {
     const id = article.dataset.product;
     const n = Number(raw), input = article.querySelector('input');
@@ -587,11 +672,8 @@
     }
     const focused = document.activeElement;
     const focusedOp = article.contains(focused) ? focused?.dataset?.op : null;
-    stale.delete(id);
-    draft.qty[id] = n;
-    if (n) draft.saved[id] = products.get(id);
-    else delete draft.saved[id];
-    saveDraft();
+    setQuantity(id,n);
+    syncReorder(id);
     article.classList.toggle('is-selected', !!n);
     article.classList.toggle('ba-removed', !!before(id) && !n);
     if (!stale.size) el.querySelector('[data-stale-note]')?.remove?.();
@@ -772,7 +854,7 @@
     saved(order, true);
   }
 
-  async function open(orderMode) {
+  async function open(orderMode = Portal.startNewOrder ? 'new' : undefined) {
     const expected = orderMode === 'correct' ? (view === 'saved' ? receipt?.id : latest()?.id) : null;
     await load();
     pending = get('pending');
@@ -869,6 +951,7 @@
     const b = e.target.closest('[data-op]');
     if (!b || busy) return;
     const op = b.dataset.op;
+    if (op === 'reorder' || op === 'undo-reorder') return requestAgain(b.dataset.id,op === 'undo-reorder');
     if (op==='office-note') return invalidQty() ? invalidQty().focus() : officeNote(b.dataset.topic);
     const article = b.closest('[data-product]');
     if (article) {

@@ -11,6 +11,7 @@ in the pilot catalog. It keeps orders in memory and resets when reloaded.
 | Entry | A single approved role opens directly. Multi-role testers can switch roles in the header. The test label stays visible in the shared app. |
 | Home | The primary action is a new order, an unsent draft or an edit to today’s open order. The last order includes its status and a direct link to details. Completed deliveries have no edit action. |
 | Draft | Resume opens the draft in one tap. A draft with products opens to the selected items. Starting fresh requires confirmation. |
+| Request again | A yellow panel offers items missing from this shop’s last completed delivery. If the newest order is still open or arrived in full, the panel stays hidden. Add fills the gap after counting any units already in the draft. Undo restores the previous count. |
 | Details | A single approved identity is automatic. Multiple identities require selection. New orders show same day delivery and a 7 AM deadline. Expand notes only when needed. |
 | Catalog | Search by name, number, size or common terms such as Sharpies, copy paper and dog bones. Exact matches appear first. Plain paper is ordered by the ream. Receipt paper and terminal rolls each have their own line. |
 | Ask the office | In a new rehearsal order, search for a request such as gift cards, enter the quantity and tap Add note. Review or remove it before submitting. These notes require a regular order and have no effect on the pick list or reports. |
@@ -33,6 +34,13 @@ buttons compress on press, and the count and receipt check respond briefly.
 Reduced-motion preferences suppress those effects.
 
 ## Verification
+
+Open the private rehearsal with `#request-again` to start a new draft after
+a fictional delivery. One lemon syrup and two silver markers were missing.
+Ice arrived in full and should have no reminder. Only the last order for the
+current shop is considered. Corrections retain the original delivery date
+and never show the panel. A discontinued product or changed pack requires
+an office check before ordering.
 
 The full rehearsal supplies note suggestions separately from its products.
 Review the suggestions when the approved list changes. The seven-product shared

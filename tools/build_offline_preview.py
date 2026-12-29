@@ -66,6 +66,7 @@ def bundle(initial_role=None, wordmark=None):
         raise ValueError('Review the offline bundle before sharing.')
     landing = 'open(' + literal(initial_role) + ');' if initial_role else ''
     entry = ('if (window.location?.hash === "#driver") { loadSample(); open("driver"); } '
+             'else if (window.location?.hash === "#request-again") { loadPreviousDelivery(); open("barista"); } '
              'else if (window.location?.hash === "#manager") { open("manager"); } else { ' + landing + ' }')
     return masthead(head, wordmark) + HOST + script + '\n' + entry + '\n})();\n</script></body></html>\n'
 
@@ -124,6 +125,34 @@ const sample = {
 // The fixed driver demo has its own morning timestamp. Manual orders use now.
 const loadSample = () => pilotProcess_(storage,()=>catalog,'barista','create',sample,
   undefined,()=>new Date(sample.date+'T14:00:00Z'));
+// This optional rehearsal creates yesterday's closed delivery in memory.
+// Anchor the calendar arithmetic to the Anchorage date, including DST changes.
+function loadPreviousDelivery() {
+  const morning = new Date(today()+'T14:00:00Z');
+  morning.setUTCDate(morning.getUTCDate()-1);
+  let minute = 0;
+  const clock = () => new Date(morning.getTime() + minute++ * 60000);
+  const lines = [
+    {id:'353',qty:1,received:0}, // Lemon
+    {id:'195',qty:3,received:1}, // Silver Sharpie
+    {id:'7',qty:6,received:6}    // Ice
+  ];
+  let order = pilotProcess_(storage,()=>catalog,'barista','create',{
+    requestId:makeId(),staff:'Test Barista',date:day.format(morning),
+    items:lines.map(({id,qty})=>({id,qty}))
+  },undefined,clock);
+  function driver(action,fields={}) {
+    order = pilotProcess_(storage,()=>catalog,'driver',action,{
+      requestId:makeId(),orderId:order.id,version:order.version,...fields
+    },undefined,clock);
+  }
+  for (const line of lines) driver('pick',{
+    productId:line.id,qty:line.received,reason:line.received<line.qty ? 'Out of stock' : ''
+  });
+  driver('depart');
+  for (const line of lines) driver('deliver',{productId:line.id,qty:line.received});
+  driver('finish');
+}
 const nav = document.querySelector('nav');
 const notice = document.getElementById('notice');
 let stop, timer;
@@ -151,6 +180,7 @@ function open(role) {
   window.scrollTo(0,0);
   window.Portal = {
     officeRequests:role==='barista' ? officeRequests : undefined,
+    startNewOrder:firstOpen && role==='barista' && window.location?.hash==='#request-again',
     managerExample:role==='manager'?()=>managerSample(catalog,today()):undefined,
     startManagerExample:firstOpen && window.location?.hash==='#manager',
     el, temporary:true, sampleOrder:loadSample, driverDrafts:role==='driver' ? driverDrafts : undefined,

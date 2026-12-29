@@ -471,3 +471,93 @@ test('old picker dates and yesterday’s drafts cannot determine delivery',async
   await f.click('submit');
   assert.equal(f.calls[0].p.date,'2026-12-29');
 });
+
+const lemon = shopProducts.find(p=>p.id==='353');
+const missingLemon = {...lemon,original:1,qty:1,picked:0,delivered:0,reason:'Out of stock'};
+const lastDelivery = (lines=[missingLemon],overrides={})=>makeOrder({
+  id:'previous',date:'2026-12-27',createdAt:'2026-12-27T15:00:00Z',
+  departedAt:'2026-12-27T18:00:00Z',completedAt:'2026-12-27T19:00:00Z',lines,...overrides
+});
+const reorderButtons = html=>Array.from(html.matchAll(/<button\b[^>]*>/g),m=>m[0])
+  .filter(tag=>tag.includes('data-op="reorder"') && !/\bdisabled\b/.test(tag))
+  .map(tag=>tag.match(/data-id="([^"]+)"/)[1]).sort();
+
+test('Request again uses zero and partial deliveries from the current shop only',async()=>{
+  const partial={...catalog[0],original:8,qty:5,picked:4,delivered:2,deliveryReason:'Damaged'};
+  const other=lastDelivery([{...catalog[1],qty:5,picked:0,delivered:0}],{shop:'Huffman',id:'other'});
+  const f=await fixture({products:[lemon,...catalog],orders:[other,lastDelivery([
+    missingLemon,partial,{...catalog[2],qty:3,picked:3,delivered:3}
+  ])]});
+  await f.ui.open('new');
+  const html=f.container.innerHTML;
+  assert.match(html,/ba-reorder/);
+  assert.match(html,/Request again[\s\S]*id="productSearch"/);
+  assert.deepEqual(reorderButtons(html),['353','7']);
+  assert.equal(f.ui.validation(),'Select at least one product.');
+  await f.click('reorder',{id:lemon.id});
+  await f.click('reorder',{id:'7'});
+  assert.equal(f.ui.state().draft.qty[lemon.id],1);
+  assert.equal(f.ui.state().draft.qty['7'],3);
+  assert.equal(f.parts.get('#basketBadge').textContent,'2');
+  await f.click('review');
+  assert.doesNotMatch(f.container.innerHTML,/ba-reorder/);
+  await f.click('submit');
+  assert.equal(f.calls.length,1);
+  assert.deepEqual(f.calls[0].p.items.sort((a,b)=>a.id.localeCompare(b.id)),[{id:'353',qty:1},{id:'7',qty:3}]);
+});
+test('a newer full or unfinished order hides older shortages, even on refresh',async()=>{
+  const older=lastDelivery();
+  const f=await fixture({products:[lemon],orders:[older]});
+  await f.ui.open('new');
+  assert.match(f.container.innerHTML,/ba-reorder/);
+  const full=lastDelivery([{...missingLemon,picked:1,delivered:1}],{id:'newer'});
+  const open=lastDelivery([missingLemon],{id:'open',completedAt:null});
+  for(const orders of [[full,older],[open,older],[],[{...older,shop:'Camelot'}],
+    [lastDelivery([{...missingLemon,delivered:null},{...catalog[0],qty:0,delivered:0},
+      {...catalog[1],qty:1,delivered:2}])]]) {
+    f.setData({orders});
+    await f.ui.refresh();
+    assert.doesNotMatch(f.container.innerHTML,/ba-reorder|Request again/);
+    await f.click('reorder',{id:lemon.id});
+    assert(!f.ui.state().draft.qty[lemon.id]);
+  }
+  f.setData({orders:[open,older]});
+  await f.ui.open('home');
+  await f.ui.open('correct');
+  assert.match(f.container.innerHTML,/Order corrections/);
+  assert.doesNotMatch(f.container.innerHTML,/ba-reorder|Request again/);
+});
+test('requesting a shortage tops up a draft once and undo preserves manual quantities',async()=>{
+  const f=await fixture({products:[lemon],orders:[lastDelivery([{...missingLemon,qty:4,delivered:1,picked:1}])]});
+  const item={id:lemon.id}, quantity=()=>f.ui.state().draft.qty[item.id];
+  await f.ui.open('new');
+  f.ui.change(f.article(item.id),1,true);
+  await f.click('reorder',item);
+  await f.click('reorder',item);
+  assert.equal(quantity(),3);
+  await f.click('undo-reorder',item);
+  assert.equal(quantity(),1);
+  await f.click('reorder',item);
+  await f.ui.open('home');
+  await f.ui.open('new');
+  assert.equal(quantity(),3);
+  assert.deepEqual(f.listed(),[item.id]);
+  f.ui.change(f.article(item.id),5,true);
+  await f.click('undo-reorder',item);
+  await f.click('reorder',item);
+  assert.equal(quantity(),5);
+  await f.click('review');
+  await f.click('submit');
+  assert.deepEqual(f.calls[0].p.items,[{id:item.id,qty:5}]);
+});
+test('a missing product must still be approved in its original variant and unit',async()=>{
+  const f=await fixture({orders:[lastDelivery()],products:[lemon]});
+  await f.ui.open('new');
+  for (const products of [[],[{...lemon,unit:'case'}],[{...lemon,variant:'Other flavor'}]]) {
+    f.setData({products});
+    await f.ui.refresh();
+    assert.deepEqual(reorderButtons(f.container.innerHTML),[]);
+    await f.click('reorder',{id:lemon.id});
+    assert(!f.ui.state().draft.qty[lemon.id]);
+  }
+});

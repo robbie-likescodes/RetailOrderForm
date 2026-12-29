@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const {execFileSync} = require('node:child_process');
 const {resolve} = require('node:path');
 
-test('offline dialog opens blank or creates one six-item sample and keeps edits in memory', async () => {
+test('offline dialog opens blank or runs an isolated practice route in memory', async t => {
   const cwd = resolve(__dirname, '../..');
   const html = execFileSync('python3', ['-B', '-c', 'from tools.build_offline_preview import bundle; print(bundle())'],
                            {cwd, encoding:'utf8'});
@@ -14,10 +14,11 @@ test('offline dialog opens blank or creates one six-item sample and keeps edits 
   const buttons = ['barista','driver','manager'].map(role=>({
     dataset:{role}, addEventListener(type,fn){ this[type]=fn; }, setAttribute(){}, removeAttribute(){}
   }));
-  function load(hash='') {
+  function load(hash='',instant) {
     const sample = {addEventListener(type,fn){this[type]=fn;}};
     const element = () => ({
       addEventListener(){}, querySelectorAll:()=>[],
+      querySelector:buttons[0].disabled ? ()=>({addEventListener(){},setAttribute(){},classList:{toggle(){}}}) : undefined,
       replaceWith(el){elements.app=el;}
     });
     const elements = {sample, app:element(), notice:{}, 'role-style':{}};
@@ -28,12 +29,16 @@ test('offline dialog opens blank or creates one six-item sample and keeps edits 
         getElementById:key=>elements[key], createElement:element, addEventListener(){}
       }
     };
+    if (instant) ctx.Date=class extends Date {
+      constructor(...args) { super(...(args.length ? args : [instant])); }
+    };
     ctx.window = ctx;
     vm.runInNewContext(source, ctx);
     return {ctx, elements, sample};
   }
   const {ctx,elements,sample}=load();
   buttons[0].click();
+  assert.equal(ctx.Portal.startNewOrder,false);
   assert.equal((await ctx.Portal.read()).orders.length,0);
   await new Promise(setImmediate);
   assert.match(elements.app.innerHTML, /id="newOrder"/);
@@ -71,4 +76,37 @@ test('offline dialog opens blank or creates one six-item sample and keeps edits 
   await new Promise(setImmediate);
   assert.equal(direct.ctx.Portal.driverDrafts,draftMap);
   assert.equal((await direct.ctx.Portal.read()).orders.length,1);
+
+  await t.test('#request-again opens a new barista draft against only the prior completed delivery',async()=>{
+    // UTC is already March 10, but Anchorage is still on March 9 after the DST switch.
+    const demo=load('#request-again','2026-03-10T05:00:00Z');
+    await new Promise(setImmediate);
+    const portal=demo.ctx.Portal;
+    assert.equal(portal.startNewOrder,true);
+    assert.match(demo.elements.app.innerHTML,/Request again[\s\S]*id="productSearch"/);
+    assert.match(demo.elements.app.innerHTML,/Lemon syrup/);
+    assert.equal(portal.day(),'2026-03-09');
+    const {orders}=await portal.read();
+    assert.equal(orders.length,1);
+    const prior=orders[0];
+    assert.equal(prior.shop,'Lake Otis');
+    assert.equal(prior.date,'2026-03-08');
+    assert.equal(prior.createdAt,'2026-03-08T14:00:00.000Z');
+    assert.equal(prior.completedAt,prior.events.at(-1).at);
+    assert.equal(prior.events.at(-1).type,'finish');
+    assert.deepEqual(Array.from(prior.lines,l=>[l.id,l.name,l.qty,l.delivered,l.finalShort,l.reason]),[
+      ['353','SHOTT: Lemon',1,0,1,'Out of stock'],
+      ['195','Silver Sharpie',3,1,2,'Out of stock'],
+      ['7','Ice',6,6,0,'']
+    ]);
+    buttons[1].click();
+    buttons[0].click();
+    await new Promise(setImmediate);
+    assert.equal(demo.ctx.Portal.startNewOrder,false);
+    assert.equal((await demo.ctx.Portal.read()).orders.length,1);
+    assert.match(demo.elements.app.innerHTML,/id="newOrder"/);
+    const blank=load();
+    buttons[0].click();
+    assert.equal((await blank.ctx.Portal.read()).orders.length,0);
+  });
 });

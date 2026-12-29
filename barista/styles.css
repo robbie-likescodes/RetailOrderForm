@@ -105,6 +105,43 @@ html:has(.ba) { background: #f5f6f4; -webkit-text-size-adjust: 100%; }
 .ba .ba-home-summary button { justify-self: stretch; display: flex; align-items: center; justify-content: space-between; padding-inline: 0; border-top: 1px solid var(--ba-line); border-radius: 0; }
 .ba .ba-home-summary button svg { width: 16px; height: 16px; }
 .ba .edit-screen { gap: 10px; }
+.ba .ba-reorder {
+  border: 1px solid #efd781; background: #fff6cc; color: #392d0d;
+  border-radius: var(--ba-radius); padding: 0 14px;
+}
+.ba .ba-again-heading, .ba .ba-again-heading h2 {
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+}
+.ba .ba-again-heading { justify-content: space-between; padding: 11px 0; }
+.ba .ba-again-heading h2 { font-size: 17px; }
+.ba .ba-again-heading svg { width: 18px; height: 18px; color: #916100; }
+.ba .ba-reorder small { color: #6d5516; font-size: 12px; line-height: 1.4; }
+.ba .ba-again-row {
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(82px,auto);
+  gap: 9px; align-items: center; padding: 10px 0; border-top: 1px solid #edde9e;
+}
+.ba .ba-again-info, .ba .ba-again-info .ba-product-title { display: grid; gap: 2px; }
+.ba .ba-again-info .ba-name { font-size: 15px; }
+.ba .ba-stock-reason { white-space: nowrap; }
+.ba .ba-again-row button {
+  color: #4c3700; font-weight: 700; font-size: 15px; border-radius: 13px;
+  background: #ffdf70; border-color: #ecc343; padding: 5px 9px; min-height: 46px;
+}
+.ba .ba-again-row button:hover { background: #ffda55; }
+.ba .ba-reorder .ba-again-undo { background: #fffbed; border-color: #e3d18f; font-size: 13px; }
+.ba .ba-reorder .ba-again-undo:hover { background: #fff; }
+.ba .ba-included, .ba .ba-again-undo span {
+  display: flex; align-items: center; justify-content: center; gap: 3px;
+  color: var(--ba-accent-deep); font-size: 12px; font-weight: 650;
+}
+.ba .ba-again-row svg { height: 15px; width: 15px; stroke-width: 2.5; }
+.ba .ba-again-undo svg { animation: ba-check 210ms ease-out; }
+.ba .ba-again-row .ba-unavailable { max-width: 85px; text-align: right; font-weight: 650; }
+.ba .ba-reorder summary { min-height: 44px; border-top: 1px solid #edde9e; font-size: 14px; }
+@media (max-width: 350px) {
+  .ba .ba-reorder { padding-inline: 10px; }
+  .ba .ba-again-row { gap: 6px; }
+}
 .ba .ba-form { background: white; border: 1px solid var(--ba-line); border-radius: 16px; }
 .ba .ba-fields { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.23fr); }
 .ba .ba-field { display: flex; align-items: center; position: relative; gap: 8px; padding: 10px 13px; min-height: 50px; color: var(--ba-accent); font-size: 14px; font-weight: 600; line-height: 1.25; border-radius: 14px; }
