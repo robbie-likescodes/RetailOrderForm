@@ -2,6 +2,8 @@
 
 Phase 2 limits the original **Retail Order Form Database** app to the verified owner. Follow the [owner checklist](docs/original-workbook.md) to review Drive sharing, archive the old web apps and run the read-only Google check. Rehearse the new ordering workflow with fictional data in the [local pilot](pilot/README.md).
 
+Start with the [December 28 owner rehearsal and offline demo](docs/lake-otis-rehearsal.md). The six-item handoff passed in Google using isolated test storage. The staff interface remains offline.
+
 See the [project log and handoff](docs/original-workbook.md#project-log-and-handoff) when resuming work on the original workbook.
 
 ## What runs today
@@ -38,7 +40,7 @@ The optional [test setup](docs/google-test.md) uses `apps-script/` with a workbo
 | `Sheets.gs` | Sheet reads, column validation and error logging |
 | `QuickBooks.gs` | Owner-only IIF text generation with no connection to accounting |
 
-The test Orders layout remains 311 columns. The test project stores the requested day on the first item in `items_json` when supplied. Status columns track picking only. The next integration step is an authenticated link between the role pages and the original workbook, with a revision log and final delivery counts.
+The test Orders layout remains 311 columns. The test project stores the requested day on the first item in `items_json` when supplied. Status columns track picking only. The original bound project now tests corrections, picking, departure and final delivery with an owner-only Google session. Separate staff identities and a shared private test store are still required before a store trial.
 
 ## Verification
 
@@ -48,6 +50,8 @@ Run from this folder. Node 20+ and Python 3.10+ cover the two unit suites. Brows
 node --test tests/apps-script/*.test.cjs tests/bound-script/*.test.cjs tests/legacy/*.test.cjs
 python3 -m unittest discover -s tests/pilot -v
 python3 tests/pilot/browser.py
+python3 tests/pilot/mixed_order.py
+python3 tests/pilot/dialog.py
 ```
 
-Google tests use an in-memory simulation. They cannot verify Google consent, protected browser sessions, quotas or the hosted project. Use the [owner checklist](docs/original-workbook.md) for the original workbook. The [Google test setup](docs/google-test.md) applies only to the optional separate test workbook.
+Automated Node tests of Google services use an in-memory simulation. They cannot verify Google consent, protected browser sessions, quotas or the hosted project. Use the [owner checklist](docs/original-workbook.md) for the original workbook. The [Google test setup](docs/google-test.md) applies only to the optional separate test workbook.

@@ -4,7 +4,7 @@ Phase 2 keeps access to the Google order handlers limited to the verified owner.
 
 ## Project log and handoff
 
-**December 24, 2026 · Anchorage** — Paused after restricting sheet access and saving the Phase 2 source. The old web app still answered its signed-out health check. The owner has not archived it. Resume at **step 2** below, then verify the old link is closed. No new deployment is needed.
+**December 28, 2026 · Anchorage** — The owner archived all 16 deployments and the Google rehearsal passed. The original web app stays archived. See [Lake Otis rehearsal](lake-otis-rehearsal.md) for the results, the remaining signed-out check and the next staff test.
 
 Open the workbook in a desktop browser as owner. **Project log** is prepared to appear on the next editable open. If Google withholds the signed-in identity at startup, choose **Retail project → Update project log**, or run **updateProjectLog** from **Extensions → Apps Script → ProjectLog.gs**. Only the configured owner can create or append notes through the script. Anyone with access to the workbook can read them.
 

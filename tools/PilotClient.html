@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lake Otis order rehearsal</title>
+<style id="branding">/* BRAND_STYLE */</style>
+<style>
+  body {height:100vh;display:flex;flex-direction:column}
+  .brand-inner {padding:10px 15px}
+  .brand-role {font-size:13px}
+  main {width:min(100%,540px);margin:auto;padding:22px 16px;overflow:auto}
+  main p {margin-bottom:22px}
+  main button {width:100%;display:flex;align-items:center;text-align:left;gap:16px;padding:15px;margin-top:10px}
+  main button > span:first-child {font:italic 26px Georgia,serif;color:var(--green)}
+  main button > span:last-child {margin-left:auto;color:var(--green)}
+  main small {display:block;font-weight:400;font-size:14px;color:var(--muted)}
+  nav {display:flex;gap:6px;padding:6px 10px;background:white;border-bottom:1px solid var(--line)}
+  nav button {flex:1;padding:6px 2px;border-color:transparent;font-size:14px}
+  nav button[aria-current] {background:var(--mint);color:var(--green);opacity:1}
+  iframe {width:100%;flex:1;min-height:0;border:0}
+  @media(max-width:360px){.brand-name{font-size:18px}.brand-inner{gap:6px;padding:10px}}
+</style>
+</head>
+<body>
+  <header class="brand-head">
+    <div class="brand-inner">
+      <span class="brand-name">Caffé D’arte</span>
+      <span class="brand-role">Lake Otis</span>
+      <span class="brand-test">TEST ONLY</span>
+    </div>
+  </header>
+  <main>
+    <h1>Rehearse a delivery</h1>
+    <p class="muted">Use sample orders only. Switch roles to follow the same order from the shop to the warehouse and back.</p>
+    <button data-role="barista"><span>1</span><span>Barista<small>Place or correct an order</small></span><span aria-hidden="true">→</span></button>
+    <button data-role="driver"><span>2</span><span>Driver<small>Pick items and record delivery</small></span><span aria-hidden="true">→</span></button>
+    <button data-role="manager"><span>3</span><span>Manager<small>Review changes and shortages</small></span><span aria-hidden="true">→</span></button>
+  </main>
+  <nav aria-label="Switch roles" hidden>
+    <button data-role="barista">Barista</button>
+    <button data-role="driver">Driver</button>
+    <button data-role="manager">Manager</button>
+  </nav>
+  <div role="alert" class="warning" id="storage" hidden>Drafts and pending retries last only until you close this dialog.</div>
+<script>
+(() => {
+  'use strict';
+  const assets = /* ROLE_ASSETS */ null;
+  const nav = document.querySelector('nav');
+  const buttons = nav.querySelectorAll('button');
+  let frame, saving = false;
+  // Some browser profiles block persistent storage in Sheets dialogs. Keep
+  // pending requests in the parent during a role switch and disclose the limit.
+  function draftStore() {
+    const prefix = 'retail.rehearsal.v1.';
+    try {
+      localStorage.setItem(prefix + 'test', '1');
+      localStorage.removeItem(prefix + 'test');
+      return {
+        getItem: k => localStorage.getItem(prefix + k),
+        setItem: (k,v) => localStorage.setItem(prefix + k, v),
+        removeItem: k => localStorage.removeItem(prefix + k)
+      };
+    } catch {
+      document.getElementById('storage').hidden = false;
+      const temp = new Map();
+      return {
+        getItem: k => temp.get(k) ?? null,
+        setItem: (k,v) => temp.set(k,v),
+        removeItem: k => temp.delete(k)
+      };
+    }
+  }
+  window.pilotDrafts = draftStore();
+
+  // Role selection is for rehearsal only. The server checks the active owner
+  // and action on each call. Never depend on a browser role for authorization.
+  window.pilotCall = async (caller, action, payload) => {
+    if (caller !== frame.contentWindow || (action && saving)) throw Error('Wait for the current save to finish.');
+    const role = frame.dataset.role;
+    if (action) {
+      saving = true;
+      buttons.forEach(button => button.disabled = true);
+    }
+    try {
+      const result = await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(Error('No confirmation from Google. Refresh or retry.')), 45000);
+        const done = fn => response => { clearTimeout(timeout); fn(response); };
+        try {
+          google.script.run
+            .withSuccessHandler(done(resolve))
+            .withFailureHandler(done(() => reject(Error('Google could not confirm this request. Refresh or retry.'))))
+            .retailPilot(role, action || 'read', JSON.parse(JSON.stringify(payload || {})));
+        } catch (err) {
+          done(reject)(err);
+        }
+      });
+      if (result?.ok !== true) {
+        throw Object.assign(Error(result?.error || 'No confirmation from Google.'), {status:result?.status});
+      }
+      return result.data;
+    } finally {
+      if (action) {
+        saving = false;
+        buttons.forEach(button => button.disabled = button.dataset.role === role);
+      }
+    }
+  };
+
+  // Runs inside a new same-origin srcdoc frame. Discarding the frame removes
+  // all old polling intervals, listeners, styles and unsaved display state.
+  function connect() {
+    const day = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Anchorage',year:'numeric',month:'2-digit',day:'2-digit'});
+    const stamp = new Intl.DateTimeFormat('en-US',{timeZone:'America/Anchorage',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
+    let timer;
+    window.Portal = {
+      el:document.getElementById('app'),
+      esc:value=>String(value ?? '').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])),
+      id:()=>crypto.randomUUID(),
+      day:()=>day.format(new Date()),
+      time:iso=>iso?stamp.format(new Date(iso)):'—',
+      read:()=>parent.pilotCall(window),
+      send:(action,payload)=>parent.pilotCall(window,action,payload),
+      toast:text=>{
+        const n=document.getElementById('notice');
+        n.textContent=text; n.hidden=false; clearTimeout(timer);
+        timer=setTimeout(()=>n.hidden=true,4400);
+      }
+    };
+  }
+
+  function open(role) {
+    if (saving || !Object.prototype.hasOwnProperty.call(assets, role)) return;
+    document.querySelector('main').hidden = true;
+    nav.hidden = false;
+    for (const button of buttons) {
+      button.disabled = button.dataset.role === role;
+      if (button.disabled) button.setAttribute('aria-current','page');
+      else button.removeAttribute('aria-current');
+    }
+    frame?.remove();
+    frame = document.createElement('iframe');
+    frame.title = 'Lake Otis ' + role;
+    frame.dataset.role = role;
+    const [css, code] = assets[role];
+    const branding = document.getElementById('branding').textContent;
+    frame.srcdoc = '<!doctype html><html lang="en"><head><meta charset="utf-8"><style>' +
+      branding + '\n' + css + '</style></head><body><main id="app" aria-live="polite">Loading orders…</main>' +
+      '<div id="notice" role="status" hidden></div><script>(' + connect.toString() + ')();\n' +
+      '(function(localStorage){\n' + code + '\n})(parent.pilotDrafts);<\/script></body></html>';
+    document.body.append(frame);
+  }
+  document.querySelectorAll('button[data-role]').forEach(b => b.addEventListener('click', () => open(b.dataset.role)));
+})();
+</script>
+</body>
+</html>
