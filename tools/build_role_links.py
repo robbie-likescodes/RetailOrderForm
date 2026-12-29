@@ -71,10 +71,12 @@ def build_roles(domain, owner, tokens, wordmark=None, item_hints=None):
     # The optional mapping snapshot belongs in private office output only.
     private += '\nconst OFFICE_ITEM_HINTS_ = ' + literal(item_hints or {}) + ';\n'
     links = '<nav id="deskNav" aria-label="Admin" hidden><button id="showOrders">QuickBooks</button><button id="showProducts">Products</button></nav>'
-    scripts = '\n'.join(source('admin/'+f+'.js') for f in ('lists','sales','desk','app'))
+    scripts = '\n'.join(source('admin/'+f+'.js') for f in ('lists','sales','desk','names','app'))
     admin = logo(source('admin/index.html').replace('<!-- DESK_NAV -->',links)
-                 .replace('<!-- ORDER_DESK -->',source('admin/desk.html'))
-                 .replace('/* STYLE */',source('admin/styles.css')+'\n'+source('admin/desk.css'))
+                 .replace('<!-- ORDER_DESK -->',source('admin/desk.html')+source('admin/names.html'))
+                 .replace('<!-- NAMES_LINK -->','<a href="#nameGuide" data-guide="item">QuickBooks names</a>')
+                 .replace('<!-- ITEM_HELP -->','<a href="#nameGuide" data-guide="item">Find the exact QuickBooks name</a>')
+                 .replace('/* STYLE */',source('admin/styles.css')+'\n'+source('admin/desk.css')+'\n'+source('admin/names.css'))
                  .replace('/* CLIENT */',scripts),wordmark)
     manifest = json.loads(base['appsscript.json'])
     manifest['webapp']={'executeAs':'USER_DEPLOYING','access':'ANYONE_ANONYMOUS'}

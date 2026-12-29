@@ -49,7 +49,7 @@ const QuickLists = (() => {
     check(!quoted,'A quoted field is missing its closing quote. Export the list again.');
   }
 
-  function parse(text) {
+  function parse(text,spreadsheet=false) {
     check(typeof text==='string' && text.trim(),'Choose a list file that isn’t empty.');
     check(text.length<=max,'Choose a list file no larger than 12 MB.');
     check(!text.includes('\0'),'Choose a QuickBooks list in IIF or CSV format.');
@@ -110,7 +110,7 @@ const QuickLists = (() => {
       };
     }
     let read;
-    const tabular=iif || /^[^\r\n]*\t/.test(text);
+    const tabular=iif || /^[^\r\n]*\t/.test(text) || (spreadsheet && !/^[^\r\n]*,/.test(text.trimStart()));
     for (const row of records(text,tabular?'\t':',')) {
       if (!iif) {
         if (read) read(row);
@@ -130,5 +130,26 @@ const QuickLists = (() => {
     const sort=new Intl.Collator('en',{numeric:true,sensitivity:'base'}).compare;
     return {customers:[...result.customers.values()].sort(sort),items:[...result.items.values()].sort(sort)};
   }
-  return {parse,decode};
+  function extendItems(existing,text) {
+    check(typeof text==='string' && text.length<=80000,'Use a list file for larger updates.');
+    const rows=text.split(/\r\n?|\n/).filter(s=>s.trim());
+    check(rows.length && rows.length<=500,'Paste between 1 and 500 names, one per line.');
+    check(!/^(item|item name|item full name|customer|full name|name)$/i.test(rows[0].trim()) &&
+      rows.every(s=>!s.includes('\t') && !/^!(HDR|CUST|INVITEM|TRNS)\b/i.test(s.trim())),
+      'Paste just the names in one column, without headers.');
+    // Parse one literal name per line, preserving commas and inch marks.
+    const next=parse('Item\n'+rows.map(r=>'"'+r.replace(/"/g,'""')+'"').join('\n')).items;
+    const key=s=>s.normalize('NFC').toLowerCase().replace(/\s*:\s*/g,':');
+    const known=new Map(existing.map(s=>[key(s),s]));
+    for(const s of next) {
+      const k=key(s);
+      check(!known.has(k)||known.get(k)===s,'A similar name is already loaded. Verify its spelling and parent names.');
+      known.set(k,s);
+    }
+    check(known.size<=100000,'Use a fresh Item List before adding more names.');
+    const added=known.size-existing.length;
+    const items=[...known.values()].sort(new Intl.Collator('en',{numeric:true,sensitivity:'base'}).compare);
+    return {items,added,first:next[0]};
+  }
+  return {parse,decode,extendItems};
 })();

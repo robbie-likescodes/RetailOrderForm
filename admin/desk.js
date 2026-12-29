@@ -32,6 +32,7 @@
   }
   function reset(){
     generation++;loading=false;
+    window.nameHelp?.reset();
     for(const id of ['filePanel','matchPanel','exportPanel']) if($(id).open)$(id).close();
     $('deskNav').hidden=$('desk').hidden=true;
     orders=[];selected='';approved=target=null;
@@ -49,7 +50,18 @@
     if(desk) refresh();
     else if(!catalogStarted){catalogStarted=true;loadCatalog();}
   }
-  window.orderDesk={active,reset,start(load,notify){
+  window.orderDesk={active,reset,manage,items:()=>names.items,append(text){
+    if(reading)throw Error('Wait for the current import to finish.');
+    const result=QuickLists.extendItems(names.items,text);
+    names.items=result.items;
+    lists.items=SalesFiles.index(names.items);
+    render();
+    if($('matchPanel').open && target){
+      if(current()?.id!==target.orderId)$('matchPanel').close();
+      else suggest();
+    }
+    return {added:result.added,first:result.first};
+  },start(load,notify){
     toast=notify;loadCatalog=load;
     $('deskNav').hidden=false;
     $('showOrders').onclick=()=>{if(!active())switchPage(true);};
@@ -183,13 +195,13 @@
   };
   $('pasteRows').oninput=()=>{$('applyRows').disabled=!$('pasteRows').value.trim()||reading;};
   $('pastePanel').ontoggle=()=>{if($('pastePanel').open)$('pasteRows').focus();};
-  $('applyRows').onclick=()=>readFiles([new Blob([$('pasteRows').value],{type:'text/plain'})]);
+  $('applyRows').onclick=()=>readFiles([new Blob([$('pasteRows').value],{type:'text/plain'})],true);
   $('closeFiles').onclick=()=>$('filePanel').close();
   $('clearFiles').onclick=()=>{
     for(const kind of kinds){names[kind]=[];lists[kind].clear();picks[kind].clear();}
     render();$('filePanel').close();toast('Lists cleared from this tab.');
   };
-  async function readFiles(files) {
+  async function readFiles(files,spreadsheet=false) {
     if(reading||!files.length)return;
     const g=generation;
     reading=true;
@@ -199,7 +211,7 @@
       const next={};
       for(const file of files) {
         if(file.size>12*1024*1024)throw Error('Choose a file no larger than 12 MB.');
-        const values=QuickLists.parse(QuickLists.decode(await file.arrayBuffer()));
+        const values=QuickLists.parse(QuickLists.decode(await file.arrayBuffer()),spreadsheet);
         for(const k of kinds)if(values[k].length){
           if(next[k])throw Error('Choose only one list of '+k+' at a time.');
           next[k]=values[k];
@@ -230,7 +242,8 @@
     const kind=b.dataset.kind;
     if(!names[kind].length)return manage();
     const o=current(), m=match(o), i=Number(b.dataset.place), l=o.lines[i], item=kind==='items';
-    target={kind,id:item?keyFor(l):o.shop,value:item?m.items[i]:m.customer};
+    $('matchHelp').hidden=!item;
+    target={kind,orderId:o.id,id:item?keyFor(l):o.shop,value:item?m.items[i]:m.customer};
     $('matchTitle').textContent=item?'Match item':'Match customer';
     $('matchLabel').textContent=(item?[l.name,l.unit,l.pack].filter(Boolean).join(' · '):o.shop)+' · Used across orders in this tab.';
     $('clearMatch').hidden=!target.value;

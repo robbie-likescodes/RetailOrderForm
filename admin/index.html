@@ -28,7 +28,7 @@
         <select id="category" aria-label="Filter by category"></select>
       </div>
     </section>
-    <div class="count"><span id="total" role="status"></span><button id="refresh">Refresh</button></div>
+    <div class="count"><span id="total" role="status"></span><!-- NAMES_LINK --><button id="refresh">Refresh</button></div>
     <div class="list" id="list"></div>
     <button id="more" hidden>Show more</button>
     <div id="empty" hidden><h2>No matches</h2><p id="emptyText">Try another name or category.</p><button id="reset">Clear filters</button></div>
@@ -50,6 +50,7 @@
           <div class="pair"><label>Brand<input id="brand" maxlength="60" list="brands" placeholder="e.g. Monin" autocomplete="off"></label>
           <label>Pack size<input id="pack" maxlength="60" placeholder="e.g. 750 mL" autocomplete="off"></label></div>
         </details>
+        <!-- ITEM_HELP -->
         <datalist id="brands"></datalist>
       </div>
       <div id="availability" hidden>

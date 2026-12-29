@@ -1,0 +1,74 @@
+<dialog id="nameGuide" aria-labelledby="nameTitle">
+  <div class="guideTop">
+    <div>
+      <div class="kicker">QuickBooks Desktop · Windows</div>
+      <h2 id="nameTitle">Export &amp; match names</h2>
+    </div>
+    <button id="nameClose" autofocus>Close</button>
+  </div>
+  <div class="guideSwitch" role="group" aria-label="Choose a guide">
+    <button id="bulkHelp" aria-pressed="true" aria-controls="bulkSteps">Export lists</button>
+    <button id="singleHelp" aria-pressed="false" aria-controls="itemSteps">Find one item</button>
+  </div>
+  <div id="guideScroll" tabindex="0">
+    <section id="bulkSteps">
+      <p>Use this for your first setup or to refresh many names at once. For a new muffin or a few additions, choose <b>Find one item</b>.</p>
+      <ol>
+        <li><b>Open the right company.</b> Sign in as the QuickBooks company file administrator. If others are connected, coordinate a time for them to finish and sign out. Choose <b>File → Switch to Single-user Mode</b> if needed.</li>
+        <li><b>Export the names.</b> In QuickBooks, follow this menu.
+          <div class="menuPath">File → Utilities → Export → Lists to IIF Files</div>
+          Select <b>Item List</b> for products. For Sales Orders, also select <b>Customer List</b> unless those store accounts are already loaded and current in this tab. Leave other lists unchecked. Click <b>OK</b>.</li>
+        <li><b>Save the original .IIF file.</b> Choose a private folder you can open from this computer. Use a dated name like <i>QB-items-YYYY-MM-DD.iif</i>. Click <b>Save</b>. Use the original file without resaving it in Excel. Customer exports can contain personal details. If you changed modes, return to <b>File → Switch to Multi-user Mode</b>.</li>
+        <li><b>Load it in Admin.</b> Under <b>QuickBooks → Import lists</b> or <b>Manage lists</b>, drop the file or use <b>Choose files</b>. You can use a combined export or two separate files from the same company, up to 12 MB each. Check the customer and item counts.</li>
+        <li><b>Check a match.</b> Choose <b>Find one item</b> above to search the loaded names. On a delivered order, verify the store’s customer or job and each item, then select <b>Match item</b> for any blanks. A manual choice applies to the same product across orders in this tab.</li>
+      </ol>
+      <div class="guideNote"><b>Keep this tab open.</b> Reloading clears your lists and manual matches. A new file or spreadsheet import replaces the corresponding list and resets its matches. Use <b>Clear lists</b> before changing companies.</div>
+      <details><summary>Using Excel or Sheets instead?</summary>
+        <p>Use one column headed <b>Item</b> and, if needed, a second headed <b>Customer</b>. Put one full name per cell. Copy the headers and rows, open <b>Paste from Excel or Sheets</b> in the lists window and choose <b>Use pasted rows</b>. The columns are independent. A customer beside an item does not pair them.</p>
+      </details>
+    </section>
+    <section id="itemSteps" hidden>
+      <div id="lookupArea" hidden>
+        <label for="lookupNames">Search loaded item names</label>
+        <input id="lookupNames" type="search" placeholder="Try muffin or blueberry" autocomplete="off" spellcheck="false">
+        <p id="lookupCount" role="status"></p>
+        <button id="jumpAppend">Add verified names</button>
+        <div id="lookupResults"></div>
+      </div>
+      <ol>
+        <li><b>Locate the item.</b> In the right company, open <b>Lists → Item List</b>. Enter a short word like <b>muffin</b> or <b>blueberry</b> under <b>Look for</b>. Choose <b>All fields</b> if available and select <b>Search</b>.</li>
+        <li><b>Read the complete name.</b> If available, choose <b>Item → Flat View</b> at the bottom of the list. Widen the Name column. Double-click the item to check <b>Item Name/Number</b>, its <b>Subitem of</b> parent, if shown, and the selling unit. Choose <b>Cancel</b> to leave it unchanged. If the path is unclear, use <b>Export lists</b> and search the exported names here.</li>
+        <li><b>Keep every parent in order.</b> Use a colon between levels. Copy the spelling and punctuation. Only include parents that are part of the item name. Ignore the sales description, barcode and category label.
+          <div class="guideExample"><b>Example only</b><p>The barista sees <strong>Blueberry muffin</strong>.</p>
+          <p>QuickBooks might call it <code>Bakery:Muffins:Blueberry</code></p>
+          <p>If it has no parent, use just its Item Name/Number. Check whether one unit means one muffin or one case.</p></div>
+        </li>
+        <li><b>Use it in Admin.</b> Keep the barista’s product name simple. Load a fresh Item List or add verified names below. On the delivery, click <b>Match item</b> or the current match. Search by flavor and select the exact full name. Check the unit and pack size before preparing the Sales Order.</li>
+      </ol>
+      <details id="appendPanel" hidden>
+        <summary>Add item names without replacing the list</summary>
+        <p>Paste one complete name per line from the same QuickBooks company. Leave out the column header. Existing matches stay in place.</p>
+        <textarea id="newNames" aria-label="Full QuickBooks item names" rows="3" placeholder="One full item name per line" spellcheck="false" autocapitalize="none" autocomplete="off"></textarea>
+        <label class="nameCheck"><input id="checkedNames" type="checkbox">I checked the full names and units in QuickBooks.</label>
+        <button id="addNames" class="primary" disabled>Add to this tab</button>
+        <p id="appendStatus" role="status"></p>
+      </details>
+      <p class="guideNote">Names and matches stay in this tab. Adding a name here does not create a product in Admin or QuickBooks.</p>
+    </section>
+    <details id="guideHelp"><summary>Missing name or more than one match?</summary>
+      <p>Check the company, spelling and whether the item is active. Use <b>Include inactive</b> in QuickBooks to investigate hidden items. Admin skips inactive entries in an export. If the item is missing, ask the bookkeeper to confirm it before proceeding.</p>
+      <p>Compare the full parent names, brand, pack size and unit. If two rows look alike, export a fresh Item List and check the exact path. Leave uncertain items unmatched. Quantities are sent as entered, with no conversion between cases and individual items.</p>
+    </details>
+    <details><summary>Before importing a Sales Order</summary>
+      <p>Review the customer, reference, item paths and delivered quantities in <b>Review CSV</b>. Check for a duplicate reference in QuickBooks. The IIF you exported supplies names only. Use <b>Prepare Sales Order</b> for a compatible CSV or qbXML importer. Try a copy of the company file first and verify quantities, rates and totals before invoicing.</p>
+    </details>
+    <p class="guideRefs">Intuit help
+      <a target="_blank" rel="noopener noreferrer" href="https://quickbooks.intuit.com/learn-support/en-us/help-article/import-export-data-files/export-import-edit-iif-files/L56LT9Z0Q_US_en_US">IIF exports</a>
+      <a target="_blank" rel="noopener noreferrer" href="https://quickbooks.intuit.com/learn-support/en-us/help-article/list-management/add-edit-delete-items/L1XvP7YQo_US_en_US">Item List</a>
+    </p>
+  </div>
+  <div class="guideFoot">
+    <p id="guideScope">Only approved order reviewers can load lists and match orders.</p>
+    <button class="primary" id="guideNext">Done</button>
+  </div>
+</dialog>

@@ -159,3 +159,21 @@ test('long shortage lists stay in the review even when the memo must be abbrevia
   assert.equal(request.items.length,1);
   assert.equal(csv(files.review(o,m)).length,36);
 });
+
+test('a verified addition preserves product choices and exports the exact selected muffin path',()=>{
+  const QuickLists=vm.runInNewContext(source('lists')+'\nQuickLists');
+  const o=order({lines:[line(),line({id:'2',name:'Blueberry muffin',qty:1,delivered:1})]});
+  const picked=choices();
+  picked.customers.set('North','Retail:North');
+  picked.items.set(files.keyFor(o.lines[0]),'Syrups:Vanilla');
+  const before=['Syrups:Vanilla','Retail:Blueberry'];
+  const next=QuickLists.extendItems(before,'Bakery:Muffins:Blueberry');
+  const names=lists(['Retail:North'],next.items);
+  blocked(o,match(o,names,picked));
+  picked.items.set(files.keyFor(o.lines[1]),'Bakery:Muffins:Blueberry');
+  const m=match(o,names,picked);
+  const data=csv(files.sales(o,m,'csv'));
+  assert.deepEqual(data.map(r=>r.Item),['Syrups:Vanilla','Bakery:Muffins:Blueberry']);
+  assert.equal(xml(files.sales(o,m,'xml')).items[1][0],'Bakery:Muffins:Blueberry');
+  assert.equal(data[1].Customer,'Retail:North');
+});

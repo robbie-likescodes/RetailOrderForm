@@ -64,3 +64,25 @@ test('pasted spreadsheet columns preserve commas and support unequal list length
     {customers:['Retail:East, Unit 1'],items:['Bags:Decaf','Syrups:Apple']});
   assert.throws(()=>read('Customer\tItem\nShop\t=123'));
 });
+
+test('single names from QuickBooks keep existing item names and exact parent paths',()=>{
+  const before=['Produce:Blueberry','Syrups:Lemon'];
+  const result=lists.extendItems(before,'Bakery:Muffins:Blueberry\r\nSyrups:Lemon\nBakery:Muffins:Blueberry');
+  assert.equal(result.added,1);
+  assert.deepEqual(Array.from(result.items),['Bakery:Muffins:Blueberry',...before]);
+  assert.equal(lists.extendItems(result.items,'Bakery:Muffins:Blueberry').added,0);
+  assert.deepEqual(before,['Produce:Blueberry','Syrups:Lemon']);
+});
+test('names containing commas and inch marks survive one-column paste and verified additions',()=>{
+  const name='Bakery:4" Muffin, Blueberry';
+  assert.equal(lists.parse('Item\n'+name,true).items[0],name);
+  assert.equal(lists.extendItems([],name).items[0],name);
+  assert.equal(lists.parse('Customer,Item\nOffice,Pastry',true).customers[0],'Office');
+});
+test('a bad addition never replaces an existing name or adds a partial list',()=>{
+  const before=['Bakery:Apple'];
+  for(const text of ['item\nCake','Cake\nBakery: apple','Tea\n=Formula','A::B','', 'Shop\tCake','!CUST\tNAME','abc\n'.repeat(501)]) {
+    assert.throws(()=>lists.extendItems(before,text));
+    assert.deepEqual(before,['Bakery:Apple']);
+  }
+});

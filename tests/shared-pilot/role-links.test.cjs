@@ -352,3 +352,18 @@ test('order desk projects the latest delivery, omits private fields and never wr
   assert.equal(office.adminOrders().data.orders[0].lines[0].itemHint,'');
   assert.deepEqual([...store],before);
 });
+
+test('QuickBooks export guide and single-item lookup are confined to Admin',()=>{
+  const {office}=project();
+  const page=office.doGet({parameter:{view:'admin'}}).html;
+  assert.match(page,/id="nameGuide"/);
+  assert.match(page,/Lists to IIF Files/);
+  assert.match(page,/Item Name\/Number/);
+  assert.match(page,/Bakery:Muffins:Blueberry/);
+  assert.match(page,/data-guide="names"/);
+  assert.match(page,/data-guide="item"/);
+  const ids=Array.from(page.matchAll(/\sid="([\w-]+)"/g),m=>m[1]);
+  assert.equal(ids.filter(id=>id==='nameGuide').length,1);
+  for(const html of [files.office['Pilot.html'],files.staff['Pilot.html']])
+    assert.doesNotMatch(html,/nameGuide|extendItems|addNames|lookupNames/);
+});

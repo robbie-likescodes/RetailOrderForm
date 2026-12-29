@@ -3,7 +3,7 @@
     <h1>QuickBooks Desktop</h1>
     <div class="qbActions"><button id="qbRefresh">Refresh orders</button><button id="qbLists" class="primary">Import lists</button></div>
   </div>
-  <div class="qbSub"><p id="qbStatus" role="status"></p><button id="qbGuide">How to import</button></div>
+  <div class="qbSub"><p id="qbStatus" role="status"></p><div class="helpLinks"><a href="#nameGuide" data-guide="names">Export &amp; match names</a><button id="qbGuide">Sales Order help</button></div></div>
   <p id="qbError" class="caution" hidden role="alert"></p>
   <div class="workbench">
     <aside id="queue" aria-label="Find orders">
@@ -26,6 +26,7 @@
   <div class="sheet-top"><h2 id="fileTitle">QuickBooks lists</h2><button id="closeFiles">Close</button></div>
   <div class="fileBody">
     <p>In QuickBooks Desktop, choose <b>File → Utilities → Export → Lists to IIF Files</b>. Select the customer and item lists from the same company.</p>
+    <div class="helpLinks"><a href="#nameGuide" data-guide="names">Export instructions</a><a href="#nameGuide" data-guide="item">Find or add an item name</a></div>
     <div class="dropBox">
       <strong>Drop your lists here</strong>
       <p>One combined IIF or separate IIF or CSV files. Up to 12 MB each.</p>
@@ -46,6 +47,7 @@
   <div class="fileBody"><p id="matchLabel"></p>
     <input type="search" id="matchSearch" aria-label="Search QuickBooks names" autocomplete="off" spellcheck="false">
     <div id="matches"></div>
+    <a id="matchHelp" href="#nameGuide" data-guide="item">How to find the exact item name</a>
     <button id="clearMatch">Remove match</button>
   </div>
 </dialog>
