@@ -1,0 +1,170 @@
+// Rehearsal only. Active Google identity must match the owner of this original
+// workbook on every call. No doGet/doPost routes, shared data or live writes.
+function pilotRequire_(condition, message, status = 409) {
+  if (!condition) {
+    const error = new Error(message);
+    error.status = status;
+    throw error;
+  }
+}
+
+function pilotBook_() {
+  pilotRequire_(isOwner_(), 'Owner sign-in required.', 403);
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  pilotRequire_(book && book.getId() === CONFIG.spreadsheetId && CONFIG.store === 'Lake Otis',
+    'Open the original workbook.', 403);
+  const owner = book.getOwner();
+  pilotRequire_(owner && owner.getEmail().toLowerCase() === CONFIG.ownerEmail.toLowerCase(),
+    'Confirm the workbook owner.', 403);
+  return book;
+}
+
+function pilotCatalog_(book) {
+  function rows(name, headings) {
+    const sheet = book.getSheetByName(name);
+    pilotRequire_(sheet && sheet.getLastRow() > 1, 'Catalog unavailable.');
+    const values = sheet.getRange(1, 1, sheet.getLastRow(), headings.length).getDisplayValues();
+    const header = values.shift();
+    pilotRequire_(headings.every((h, i) => header[i] === h), 'Review the catalog headers.');
+    return values;
+  }
+  const categories = new Map();
+  for (const [name, sort, active] of rows(CONFIG.sheets.categories, ['category','sort','active'])) {
+    if (active !== 'TRUE' || !name) continue;
+    pilotRequire_(!categories.has(name), 'Duplicate category. Review the catalog.');
+    categories.set(name, Number(sort) || 9999);
+  }
+  const products = [], ids = new Set(), labels = new Set();
+  const headers = ['item_no','sku','Item Name','category','unit','pack_size','active','sort'];
+  for (const [id, sku, name, category, unit, pack, active, sort] of rows(CONFIG.sheets.products, headers)) {
+    if (active !== 'TRUE' || !categories.has(category)) continue;
+    const key = sku.trim().toLowerCase();
+    pilotRequire_(/^[1-9]\d*$/.test(id) && key && name.trim() && !ids.has(id) && !labels.has(key),
+      'Review missing or duplicate active products.');
+    ids.add(id);
+    labels.add(key);
+    const parts = name.split(/:\s+| - /);
+    const brand = parts.length > 1 ? parts.shift() : (category === 'Lotus' ? 'Lotus' : '');
+    const size = name.match(/^(\d+)# /);
+    const displayUnit = unit && unit !== '1' ? unit :
+      (category === 'Coffee' && size ? size[1] + ' lb bag' : 'unit');
+    products.push({id, name, category, unit: displayUnit, pack, brand, variant: parts.join(' '),
+      sort: Number(sort) || 9999});
+  }
+  pilotRequire_(products.length, 'Review active products and categories.');
+  products.sort((a,b) => categories.get(a.category) - categories.get(b.category) ||
+    a.sort - b.sort || Number(a.id) - Number(b.id));
+  // Shared active list only for the owner rehearsal. This is not a staff allowlist.
+  return {products, staff: ['Test Barista', 'Shift Lead'], categories: categories.size};
+}
+
+// Compressed, owner-scoped rehearsal snapshots. Write to the inactive slot,
+// verify it, then publish a single pointer containing its length. Keep the
+// previous slot intact until the next save. Reject growth before hitting limits.
+function pilotStorage_(props, prefix) {
+  const head = prefix + 'head';
+  function readSlot(slot, count) {
+    pilotRequire_(['a','b'].includes(slot) && Number.isInteger(count) && count > 0 && count <= 24,
+      'Invalid pilot snapshot. Stop and review.', 503);
+    const all = props.getProperties();
+    let encoded = '';
+    for (let i = 0; i < count; i++) {
+      const part = all[prefix + slot + i];
+      pilotRequire_(part, 'Incomplete pilot snapshot. Stop and review.', 503);
+      encoded += part;
+    }
+    return encoded;
+  }
+  return {
+    load() {
+      const raw = props.getProperty(head);
+      if (raw === null) return {orders: [], receipts: []};
+      const pointer = JSON.parse(raw);
+      const encoded = readSlot(pointer.slot, pointer.count);
+      const zipped = Utilities.newBlob(Utilities.base64Decode(encoded), 'application/gzip');
+      const state = JSON.parse(Utilities.ungzip(zipped).getDataAsString('UTF-8'));
+      pilotRequire_(Array.isArray(state.orders) && Array.isArray(state.receipts) &&
+        state.orders.every(o => o.shop === 'Lake Otis'), 'Invalid pilot data.', 503);
+      return state;
+    },
+    save(state) {
+      const raw = props.getProperty(head);
+      const slot = raw && JSON.parse(raw).slot === 'a' ? 'b' : 'a';
+      const encoded = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(state))).getBytes());
+      const count = Math.ceil(encoded.length / 8000);
+      pilotRequire_(count <= 24, 'Test storage full. Existing orders preserved.', 507);
+      const chunks = {};
+      for (let i = 0; i < count; i++) chunks[prefix + slot + i] = encoded.slice(i*8000, (i+1)*8000);
+      props.setProperties(chunks, false);
+      pilotRequire_(readSlot(slot,count) === encoded, 'Could not verify test save.', 503);
+      props.setProperty(head, JSON.stringify({slot,count}));
+    }
+  };
+}
+
+// Google can reorder object keys when passing a request between frames.
+function pilotSignature_(value) {
+  if (Array.isArray(value)) return '[' + value.map(pilotSignature_).join(',') + ']';
+  if (value && typeof value === 'object') {
+    return '{' + Object.keys(value).sort().map(k => JSON.stringify(k) + ':' + pilotSignature_(value[k])).join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+function pilotProcess_(storage, getCatalog, role, action, p) {
+  const roles = {barista: ['create','correct'], driver: ['ack','pick','depart','deliver','finish'], manager: []};
+  pilotRequire_(typeof role === 'string' && Object.prototype.hasOwnProperty.call(roles,role) &&
+    (action === 'read' || roles[role].includes(action)), 'Invalid test role or action.', 403);
+  pilotRequire_(p && typeof p === 'object' && !Array.isArray(p) &&
+    (!('shop' in p) || p.shop === 'Lake Otis'), 'Invalid shop or request.', 403);
+  const state = storage.load();
+  const orders = state.orders;
+  if (action === 'read') {
+    const catalog = role === 'driver' ? {products: []} : getCatalog();
+    return {shop:'Lake Otis', shops:['Boniface','Camelot','Huffman','Lake Otis','Muldoon'],
+      staff: role === 'barista' ? catalog.staff : [], products: catalog.products, orders};
+  }
+  pilotRequire_(typeof p.requestId === 'string' && /^[a-zA-Z0-9_-]{8,100}$/.test(p.requestId) &&
+    JSON.stringify(p).length <= 25000, 'Invalid request identifier or size.', 400);
+  const signature = pilotSignature_([role,action,p]);
+  const receipt = state.receipts.find(r => r.request === p.requestId);
+  if (receipt) {
+    pilotRequire_(receipt.signature === signature, 'This request was already used. Refresh and review.');
+    const saved = orders.find(o => o.id === receipt.id);
+    pilotRequire_(saved, 'Review stored receipt.', 503);
+    return saved;
+  }
+  const creating = action === 'create';
+  const index = creating ? -1 : orders.findIndex(o => o.id === p.orderId);
+  pilotRequire_(creating || index >= 0, 'Order unavailable.', 404);
+  pilotRequire_(action !== 'correct' || index === 0, 'A newer order exists. Reopen corrections.');
+  const id = creating ? 'LO-TEST-' + Utilities.getUuid().slice(0,13).toUpperCase() : p.orderId;
+  pilotRequire_(!creating || !orders.some(o => o.id === id), 'Test ID conflict. Retry.');
+  const catalog = role === 'barista' ? getCatalog() : null;
+  const updated = pilotApply_(orders[index], action, p, catalog, new Date().toISOString(), id, 'Owner rehearsal');
+  if (creating) orders.unshift(updated);
+  else orders[index] = updated;
+  state.receipts.push({request: p.requestId, signature, id});
+  storage.save(state);
+  return updated;
+}
+
+// Only the owner can switch among the three simulated roles. Never authorize
+// a member of staff from a client-supplied role or staff picker.
+function retailPilot(role, action, payload) {
+  try {
+    const book = pilotBook_();
+    const lock = LockService.getUserLock();
+    pilotRequire_(lock.tryLock(6000), 'Busy. Retry the same request.', 503);
+    try {
+      const storage = pilotStorage_(PropertiesService.getUserProperties(), 'lake.rehearsal.v1.');
+      const data = pilotProcess_(storage, () => pilotCatalog_(book), role, action, payload);
+      return {ok:true, data};
+    } finally {
+      lock.releaseLock();
+    }
+  } catch (e) {
+    if ([400,403,404,409,503,507].includes(e.status)) return {ok:false, error:e.message, status:e.status};
+    return {ok:false, error:'Google could not confirm this test operation. Refresh or retry.', status:500};
+  }
+}
