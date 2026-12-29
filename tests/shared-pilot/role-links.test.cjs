@@ -297,3 +297,58 @@ test('Admin store assignments and Barista visibility agree through catalog chang
   assert(!present('Huffman','unavailable'));
   assert(!present('Camelot','products'));
 });
+
+test('Admin order desk is limited to order reviewers even when the catalog is accessible',()=>{
+  const {staff,office,clock}=project();
+  const ui=()=>office.doGet({parameter:{view:'admin'}}).html;
+  assert.equal(staff.adminOrders,undefined);
+  assert.doesNotMatch(files.staff['Code.gs'],/OFFICE_ITEM_HINTS_|adminOrders/);
+  assert.doesNotMatch(files.office['Pilot.html'],/QuickLists|SalesFiles/);
+  for(const email of ['owner@example.test','mgr@example.test']){
+    clock.email=email;
+    assert.match(ui(),/data-desk="on"/);
+    assert.doesNotThrow(()=>new vm.Script(ui().match(/<script>([\s\S]*)<\/script>/)[1]));
+    assert.equal(office.adminOrders().ok,true);
+  }
+  for (const email of ['shop@example.test','new@example.test','somebody@else.test','']){
+    clock.email=email;
+    if(email.endsWith('@example.test')){
+      assert.equal(office.sharedAdmin('read',{}).ok,true);
+      assert.match(ui(),/data-desk="off"/);
+    }
+    assert.equal(office.adminOrders().status,403);
+  }
+});
+
+test('order desk projects the latest delivery, omits private fields and never writes storage',()=>{
+  const {office,at,call,store}=project();
+  const shop='Camelot';
+  const a=at(shop,'create',{...signed(4),notes:'Not for export'}).data;
+  assert.equal(office.adminOrders().data.orders[0].lines[0].delivered,null);
+  const change=at(shop,'correct',{...signed(2),orderId:a.id,version:1});
+  assert(change.ok,change.error);
+  const l=change.data.lines[0];
+  // A verified full path is only a hint for the identical product snapshot.
+  vm.runInContext("OFFICE_ITEM_HINTS_['7']="+JSON.stringify([l.name,l.unit,l.pack,l.brand,'Office:Ice']),office);
+  let version=2;
+  for (const [action,fields] of [['ack',{}],['pick',{productId:'7',qty:0,reason:'Out of stock'}],
+    ['depart',{}],['deliver',{productId:'7',qty:0}],['finish',{}]]) {
+    const r=call('driver',action,{orderId:a.id,version:version++,requestId:randomUUID(),...fields});
+    assert(r.ok,r.error);
+  }
+  const before=[...store];
+  const result=office.adminOrders();
+  assert(result.ok,result.error);
+  const [o]=result.data.orders;
+  assert.equal(o.id,a.id);
+  assert.equal(o.revision,2);
+  assert(o.completedAt);
+  assert.equal(o.lines[0].qty,2);
+  assert.equal(o.lines[0].delivered,0);
+  assert.equal(o.lines[0].reason,'Out of stock');
+  assert.equal(o.lines[0].itemHint,'Office:Ice');
+  assert.doesNotMatch(JSON.stringify(result),/signature|staff|Opener|Not for export|requestId|events|email|receipt|notes|actor/i);
+  vm.runInContext("OFFICE_ITEM_HINTS_['7'][1]='different unit'",office);
+  assert.equal(office.adminOrders().data.orders[0].lines[0].itemHint,'');
+  assert.deepEqual([...store],before);
+});

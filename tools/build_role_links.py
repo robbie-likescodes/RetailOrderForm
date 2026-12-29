@@ -41,7 +41,7 @@ def role_page(roles, wordmark=None):
                 .replace('/* START_PAGE */',start),wordmark)
 
 
-def build_roles(domain, owner, tokens, wordmark=None):
+def build_roles(domain, owner, tokens, wordmark=None, item_hints=None):
     domain, owner = domain.strip().lower(), owner.strip().lower()
     if not domain or not re.fullmatch(r'[^@\s]+@'+re.escape(domain), owner):
         raise ValueError('Set the approved owner address for this Workspace')
@@ -68,13 +68,21 @@ def build_roles(domain, owner, tokens, wordmark=None):
                "const SHARED_ROLES_ = ['barista','driver','manager'];\n"+
                '\n'.join(section(source_server,n) for n in ('sharedIdentity_','adminIdentity_','sharedAdmin'))+
                '\n'+source('shared-pilot/OfficeLinks.gs'))
+    # The optional mapping snapshot belongs in private office output only.
+    private += '\nconst OFFICE_ITEM_HINTS_ = ' + literal(item_hints or {}) + ';\n'
+    links = '<nav id="deskNav" aria-label="Admin" hidden><button id="showOrders">QuickBooks</button><button id="showProducts">Products</button></nav>'
+    scripts = '\n'.join(source('admin/'+f+'.js') for f in ('lists','sales','desk','app'))
+    admin = logo(source('admin/index.html').replace('<!-- DESK_NAV -->',links)
+                 .replace('<!-- ORDER_DESK -->',source('admin/desk.html'))
+                 .replace('/* STYLE */',source('admin/styles.css')+'\n'+source('admin/desk.css'))
+                 .replace('/* CLIENT */',scripts),wordmark)
     manifest = json.loads(base['appsscript.json'])
     manifest['webapp']={'executeAs':'USER_DEPLOYING','access':'ANYONE_ANONYMOUS'}
     manifest['oauthScopes']=[]
     return {'staff':{'Code.gs':staff, 'Pilot.html':role_page(('barista','driver'),wordmark),
                      'appsscript.json':json.dumps(manifest,indent=2)+'\n'},
             'office':{'Code.gs':private, 'Pilot.html':role_page(('manager',),wordmark),
-                      'Admin.html':base['Admin.html'], 'appsscript.json':base['appsscript.json']}}
+                      'Admin.html':admin, 'appsscript.json':base['appsscript.json']}}
 
 
 if __name__ == '__main__':

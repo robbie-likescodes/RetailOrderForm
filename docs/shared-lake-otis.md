@@ -37,7 +37,7 @@ An optional `--wordmark PATH` embeds the approved private image.
 | `STAFF_URL?view=barista#BARISTA_LINK_KEY` | Anyone with this complete link can select a store, create orders and correct that store’s most recent order. |
 | `STAFF_URL?view=driver#DRIVER_LINK_KEY` | Anyone with this complete link can pick and deliver orders for all pilot stores. |
 | `OFFICE_URL?view=manager` | The signed-in owner or a company account with the manager role can review orders and signatures. |
-| `OFFICE_URL?view=admin` | Any signed-in account in the exact company domain can manage pilot products. |
+| `OFFICE_URL?view=admin` | Company accounts can manage products. The owner and authorized managers can also prepare Sales Order files. |
 
 Use the actual values of the placeholders and preserve the fragment after
 `#` when copying the private staff links. A name and drawing record who
@@ -56,7 +56,7 @@ order history, draft, shortage list, signature history and retry receipts.
 Driver opens on all outstanding orders, including when there is only one.
 The store name heads the card, picking, delivery and summary views. Manager
 starts with all stores and supports comparing any subset. Drafts never enter
-those views. Admin opens on the full catalog. Its store filter shows what
+those views. In Admin, the Products store filter shows what
 the selected store can order or find through search. Existing catalog edits
 apply to all stores carrying the product. Optional product `shops` assignments
 limit both visibility and order validation. Unassigned products are shared.
@@ -66,6 +66,44 @@ same isolated order storage and role checks. New references omit the old
 testing marker. For earlier records only the presentation changes. Use the
 original stored ID for lookups and writes. The updated screens do not turn
 on live accounting, inventory or outbound messages.
+
+### Desktop Admin
+
+On a desktop the owner and approved managers open on **QuickBooks**. On a
+phone they open on **Products**. Both views share the existing Admin link.
+The office build checks the reviewer role on every request. It excludes
+staff names, signatures, free-form notes, event history and drafts.
+
+1. From the same company in QuickBooks Desktop export the **Customer List**
+   and **Item List** as IIF. Drop the combined file or the two files onto the
+   order desk. CSV lists can use Customer and Item columns with full names.
+   Active names, manual selections and file request warnings last for this tab
+   only. Clear both lists when changing companies.
+2. Choose a delivery. Check the customer, store, hierarchical item names and
+   units. Full names can match automatically. Optional office-only item hints
+   must also match a name in the imported list. Check packaging against the
+   default QuickBooks unit because there is no unit conversion. Resolve any
+   overdelivery with the office. Download **Review CSV** for all lines and
+   shortage reasons. Pending counts remain distinct from confirmed zeros.
+3. **Prepare Sales Order** checks the current delivery again. Each file has
+   one stable reference and uses actual deliveries. Fully missing products go
+   in the memo with a zero. Long lists are summarized in the memo with all
+   details retained in the review CSV. An entirely unfilled order produces
+   only a review. No order or accounting state is modified by a download.
+4. Use a company copy and fictional data for first import. Choose **one**
+   format. The CSV is for a mapped Desktop Sales Order importer such as
+   Transaction Pro. Map RefNumber, Customer, TxnDate, Item, Quantity and Memo,
+   skip duplicates and disable new item/customer creation. The alternative
+   qbXML SalesOrderAdd request needs a compatible Desktop SDK utility. Neither
+   file goes through File → Import IIF. Importing can immediately create a
+   Sales Order. Check the reference in the company first, even on another
+   computer. Verify the intended customer and location, item units, rates,
+   taxes and totals. The app never creates an invoice or confirms posting.
+
+A private build can pass item_hints to build_roles as a dictionary keyed by
+product ID with [name, unit, pack, brand, confirmed QuickBooks path] values.
+Keep it outside source control. The order snapshot must still match the first
+four fields. Rebuild the private office version to update this snapshot.
 
 ### Check the current pilot
 

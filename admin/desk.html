@@ -1,0 +1,69 @@
+<section id="desk" data-desk="off" hidden aria-label="QuickBooks Desktop">
+  <div class="heading">
+    <h1>QuickBooks Desktop</h1>
+    <div class="qbActions"><button id="qbRefresh">Refresh orders</button><button id="qbLists" class="primary">Import lists</button></div>
+  </div>
+  <div class="qbSub"><p id="qbStatus" role="status"></p><button id="qbGuide">How to import</button></div>
+  <p id="qbError" class="caution" hidden role="alert"></p>
+  <div class="workbench">
+    <aside id="queue" aria-label="Find orders">
+      <div class="queueHead">
+        <div><h2>Orders</h2><span id="qbCount" aria-live="polite"></span></div>
+        <input type="search" id="qbSearch" placeholder="Search store, order or product" aria-label="Search store, order or product" autocomplete="off">
+        <div><select id="qbStore" aria-label="Filter orders by store"><option value="">All stores</option></select>
+          <select id="qbState" aria-label="Filter orders by status">
+            <option value="">All orders</option><option value="done">Delivered</option><option value="open">Open</option>
+            <option value="short">Shortages</option><option value="ready">Ready to export</option>
+          </select>
+        </div>
+      </div>
+      <div id="qbRows"></div>
+    </aside>
+    <section id="qbReview" aria-label="Order review" tabindex="-1"></section>
+  </div>
+</section>
+<dialog id="filePanel" aria-labelledby="fileTitle">
+  <div class="sheet-top"><h2 id="fileTitle">QuickBooks lists</h2><button id="closeFiles">Close</button></div>
+  <div class="fileBody">
+    <p>In QuickBooks Desktop, choose <b>File → Utilities → Export → Lists to IIF Files</b>. Select the customer and item lists from the same company.</p>
+    <div class="dropBox">
+      <strong>Drop your lists here</strong>
+      <p>One combined IIF or separate IIF or CSV files. Up to 12 MB each.</p>
+      <button class="primary" id="chooseFile">Choose files</button>
+    </div>
+    <div id="fileStatus" role="status"></div>
+    <p class="small">Only active names are used. Files stay in this tab. Importing a new list replaces that list and resets its matches. Clear both before switching companies.</p>
+    <details><summary>Using a CSV?</summary><p>Use a Customer or Item column with full QuickBooks names, including parent names. You can also use Type and Full Name columns.</p></details>
+    <button id="clearFiles">Clear lists</button>
+  </div>
+</dialog>
+<input type="file" id="qbFile" accept=".csv,.iif,.txt" hidden multiple>
+<dialog id="matchPanel" aria-labelledby="matchTitle">
+  <div class="sheet-top"><h2 id="matchTitle"></h2><button id="closeMatch">Cancel</button></div>
+  <div class="fileBody"><p id="matchLabel"></p>
+    <input type="search" id="matchSearch" aria-label="Search QuickBooks names" autocomplete="off" spellcheck="false">
+    <div id="matches"></div>
+    <button id="clearMatch">Remove match</button>
+  </div>
+</dialog>
+<dialog id="exportPanel" aria-labelledby="exportTitle">
+  <div class="sheet-top"><h2 id="exportTitle">Download Sales Order</h2><button id="closeExport">Close</button></div>
+  <div class="fileBody">
+    <div id="qbSummary"></div>
+    <label for="qbFormat">Import method</label>
+    <select id="qbFormat"><option value="csv">Sales Order CSV · Transaction Pro</option><option value="xml">qbXML · Desktop SDK importer</option></select>
+    <p id="formatHint"></p>
+    <div id="qbInstructions" hidden>
+      <ol>
+        <li>Import the customer and item lists from the company you’ll use.</li>
+        <li>Choose a delivered order. Verify the customer, full item names and units. Download the review CSV to keep shortage details.</li>
+        <li>Use a copy of the company file first. Check for an existing order with this reference before importing. Check prices and totals in QuickBooks before invoicing.</li>
+      </ol>
+    </div>
+    <p class="small">Downloads never post to QuickBooks. Importing with a compatible tool can create a Sales Order immediately.</p>
+    <div id="confirmFile">
+      <label><input type="checkbox" id="qbCheck">I checked the customer, item names and units against this company file.</label>
+      <button class="primary" id="qbDownload" disabled>Download Sales Order</button>
+    </div>
+  </div>
+</dialog>

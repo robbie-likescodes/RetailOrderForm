@@ -6,11 +6,19 @@
   const norm = v => v.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
   const option = (v,label=v) => '<option value="'+esc(v)+'">'+esc(label)+'</option>';
   const details = p => [...new Set([p.brand,p.unit,p.pack].filter(x=>x && !p.name.toLowerCase().includes(x.toLowerCase())))].join(' · ');
-  const label = p => {
+  const label = (p,row=false) => {
     const meta=[p.category,details(p)].filter(Boolean).join(' · ');
-    return '<span class="copy"><span class="name">'+esc(p.name)+
+    const compact='<span class="copy"><span class="name">'+esc(p.name)+
       (p.active && p.newSince ? '<span class="new">New</span>' : '')+'</span><span class="meta">'+esc(meta)+'</span>'+
       (!p.active ? '<span class="reason">'+esc(p.reason)+'</span>' : '')+'</span>';
+    if(!row) return compact;
+    const size=p.pack && p.pack!==p.unit ? '<span class="pack">'+esc(p.pack)+'</span>' : '';
+    return compact+
+      '<span class="col">'+esc(p.category)+'</span>'+
+      '<span class="col">'+(p.brand ? esc(p.brand) : '<span class="unspecified">—</span>')+'</span>'+
+      '<span class="col">'+esc(p.unit)+size+'</span>'+
+      '<span class="col status">'+(p.active?'Active':'Inactive')+'</span>'+
+      '<span class="col edit">Edit</span>';
   };
   const pageSize=30;
   let all=[], groups=[], filter='all', limit=pageSize, highlighted='', loading=false;
@@ -52,9 +60,14 @@
       words.every(w=>p.search.includes(w)));
     if (highlighted) rows.sort((a,b)=>Number(b.id===highlighted)-Number(a.id===highlighted));
     $('total').textContent=(store?store+' · ':'')+rows.length+' product'+(rows.length===1?'':'s');
+    // Keep the list children one-to-one with products for keyboard paging.
+    if(!$('productColumns')) $('list').insertAdjacentHTML('beforebegin',
+      '<div id="productColumns" aria-hidden="true"><span>Product</span><span>Category</span>'+
+      '<span>Brand</span><span>Order by</span><span>Status</span><span class="actions">Actions</span></div>');
+    $('productColumns').hidden=!rows.length;
     $('list').innerHTML=rows.slice(0,limit).map(p=>
       '<div class="item'+(p.active?'':' inactive')+(highlighted===p.id?' highlight':'')+'" data-id="'+esc(p.id)+'">'+
-      '<button class="label" type="button" aria-label="Edit '+esc(p.name)+' · '+esc(details(p))+'">'+label(p)+'</button>'+
+      '<button class="label" type="button" aria-label="Edit '+esc([p.name,p.category,details(p),!p.active&&p.reason].filter(Boolean).join(' · '))+'">'+label(p,true)+'</button>'+
       '<button class="toggle" type="button" role="switch" aria-checked="'+p.active+'" aria-label="'+esc(p.name)+' active" title="'+
       (p.active?'Deactivate':'Reactivate')+'"></button></div>').join('');
     $('empty').hidden=rows.length>0;
@@ -96,10 +109,11 @@
     if(groups.includes(category)) $('category').value=category;
     $('group').innerHTML=options;
     $('brands').innerHTML=[...new Set(all.map(p=>p.brand).filter(Boolean))].sort().map(b=>option(b)).join('');
-    $('catalog').hidden=false;$('loading').hidden=true;
+    $('catalog').hidden=!!window.orderDesk?.active();$('loading').hidden=true;
   }
   function accessError(error) {
     if (sheet.open) sheet.close();
+    window.orderDesk?.reset();
     $('catalog').hidden=true;$('list').replaceChildren();all=[];groups=[];
     $('loading').hidden=false;$('retry').hidden=false;$('progress').textContent=error.message;
   }
@@ -247,5 +261,5 @@
       }
     }
   };
-  load();
+  if (!window.orderDesk?.start(load,toast)) load();
 })();
