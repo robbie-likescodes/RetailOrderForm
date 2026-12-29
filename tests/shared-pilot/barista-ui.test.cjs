@@ -797,3 +797,90 @@ test('new item controls respect quantity limits and refreshed approvals',async()
   await f.click('new-plus',item);
   assert(!f.ui.state().draft.qty['7']);
 });
+
+test('seasonal items appear only in search with a reason, then return under New items',async()=>{
+  const egg=product('509','Egg Nog','Dairy','carton','');
+  const paused={...egg,active:false,reason:'Seasonal',newSince:'2026-12-28'};
+  const f=await fixture({server:{unavailable:[paused]},officeRequests:[{name:'Eggnog',category:'Dairy'}]});
+  await f.ui.open('new');
+  assert(!f.listed().includes(egg.id));
+  assert.doesNotMatch(f.container.innerHTML,/ba-new-items/);
+  for(const query of ['eggnog','Egg Nog','egg-nog']) {
+    await f.field('productSearch',query);
+    assert.deepEqual(f.listed(),[egg.id]);
+    const row=f.parts.get('#list').innerHTML;
+    assert.match(row,/is-paused/);
+    assert.match(row,/Seasonal/);
+    assert.doesNotMatch(row,/ba-stepper|data-op="plus"|office-note|type="number"/);
+  }
+  f.ui.change(f.article(egg.id),1,true);
+  await f.click('new-plus',{id:egg.id});
+  await f.click('office-note',{topic:'0'});
+  assert(!f.ui.state().draft.qty[egg.id]);
+  assert.equal(f.ui.state().draft.notes,'');
+  await f.click('clear-search');
+  assert(!f.listed().includes(egg.id));
+  f.setData({unavailable:[],products:[...catalog,{...egg,newSince:'2026-12-28'}]});
+  await f.ui.refresh();
+  assert.deepEqual(newItemIds(f.container.innerHTML),[egg.id]);
+  await f.field('productSearch','eggnog');
+  assert.deepEqual(f.listed(),[egg.id]);
+  assert.match(f.parts.get('#list').innerHTML,/Add one Egg Nog/);
+  assert.doesNotMatch(f.parts.get('#list').innerHTML,/Seasonal|is-paused|office-note/);
+  await f.click('new-plus',{id:egg.id});
+  assert.equal(f.ui.state().draft.qty[egg.id],1);
+});
+test('a paused shortage cannot be requested from reminders or quantity controls',async()=>{
+  const f=await fixture({orders:[lastDelivery()],products:[lemon,...catalog],
+    server:{unavailable:[{...lemon,active:false,reason:'No longer available'}]}});
+  await f.ui.open('new');
+  assert.doesNotMatch(f.container.innerHTML,/ba-reorder/);
+  await f.click('reorder',{id:lemon.id});
+  await f.field('productSearch','lemon');
+  assert.match(f.parts.get('#list').innerHTML,/No longer available/);
+  assert.doesNotMatch(f.parts.get('#list').innerHTML,/ba-stepper/);
+  assert(!f.ui.state().draft.qty[lemon.id]);
+});
+test('a paused product in a morning draft must be removed before sending other items',async()=>{
+  const {morningDraft}=draftResponse({requestId:'closing-shift',items:[{id:'406',qty:3},{id:'7',qty:4}],notes:'Keep frozen'});
+  const f=await fixture({products:[catalog[0]],server:{morningDraft,
+    unavailable:[{...catalog[1],active:false,reason:'Seasonal'}]}});
+  await f.ui.open('new');
+  assert.equal(f.ui.state().category,'_basket');
+  assert.match(f.parts.get('#list').innerHTML,/Seasonal[\s\S]*3 in draft[\s\S]*Remove from draft/);
+  await f.click('review');
+  assert.equal(f.ui.state().view,'edit');
+  assert.equal(f.calls.length,0);
+  const article=f.article('406');
+  article.querySelector=()=>null;
+  const undo=node();
+  undo.dataset.op='undo';
+  undo.closest=selector=>selector==='[data-op]'?undo:selector==='[data-product]'?article:null;
+  await f.container.emit('click',undo);
+  assert.deepEqual(f.listed(),['7']);
+  assert.equal(f.ui.validation(),'');
+  await f.click('review');
+  await f.click('submit');
+  assert.deepEqual(f.calls[0].p.items,[{id:'7',qty:4}]);
+  assert.equal(f.calls[0].p.notes,'Keep frozen');
+  assert.equal(f.calls[0].p.draftVersion,'closing-shift');
+});
+test('an admin pause during after-hours autosave keeps all other pending quantities',async()=>{
+  const {timers,pauseTyping}=draftTimers();
+  const f=await fixture({timers,clock:()=> '2026-12-29T02:00:00Z',send:(_,p,calls)=>{
+    if (calls.length===1) throw Object.assign(Error('Unavailable'),{status:409});
+    return draftResponse(p);
+  }});
+  await f.ui.open('new');
+  f.ui.change(f.article('7'),2,true);
+  f.ui.change(f.article('406'),1,true);
+  f.setData({products:[catalog[0]],unavailable:[{...catalog[1],active:false,reason:'Temporarily out of stock'}]});
+  await pauseTyping();
+  assert.equal(f.ui.state().category,'_basket');
+  assert.match(f.parts.get('#list').innerHTML,/Temporarily out of stock/);
+  assert.equal(f.ui.state().draft.qty['7'],2);
+  f.ui.change(f.article('406'),0,true);
+  await pauseTyping();
+  assert.deepEqual(f.calls[1].p.items,[{id:'7',qty:2}]);
+  assert.equal(f.ui.state().draft.unsynced,false);
+});

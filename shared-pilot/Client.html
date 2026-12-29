@@ -36,6 +36,7 @@ iframe{width:100%;flex:1;min-height:0;border:0}
 <script>
 (() => {
   'use strict';
+  const directBarista = false;
   const assets = /* ROLE_ASSETS */ null;
   const nav = document.querySelector('nav');
   const buttons = Array.from(document.querySelectorAll('button[data-role]'));
@@ -148,13 +149,14 @@ iframe{width:100%;flex:1;min-height:0;border:0}
       const result=await rpc('session',[]);
       if(!result || !Array.isArray(result.roles)||!result.roles.length||!result.roles.every(r=>Object.prototype.hasOwnProperty.call(assets,r))
         || !/^[A-Za-z0-9_-]{43}$/.test(result.key))throw Error('Unexpected test access response.');
-      session=result;
+      if (directBarista && !result.roles.includes('barista')) throw Error('This account is not approved for barista testing.');
+      session=directBarista ? {...result,roles:['barista']} : result;
       window.pilotDrafts=makeDraftStore(result.key);
       const account=document.getElementById('account');account.textContent='Signed in as '+result.name+' · Fictional orders only';account.hidden=false;
-      buttons.forEach(b=>{b.hidden=!result.roles.includes(b.dataset.role);b.disabled=false});
+      buttons.forEach(b=>{b.hidden=!session.roles.includes(b.dataset.role);b.disabled=false});
       status.textContent='Choose your approved test role.';
       document.getElementById('choices').hidden=false;
-      if(result.roles.length===1)open(result.roles[0]);
+      if(session.roles.length===1)open(session.roles[0]);
     } catch(err){closeSession(err);}
   }
   buttons.forEach(b=>b.addEventListener('click',()=>open(b.dataset.role)));

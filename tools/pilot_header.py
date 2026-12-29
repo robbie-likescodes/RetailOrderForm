@@ -4,8 +4,7 @@ from pathlib import Path
 from build_pilot_dialog import source
 
 
-def masthead(html, wordmark=None):
-    header = source('shared-pilot/Masthead.html')
+def logo(header, wordmark=None):
     if wordmark:
         jpeg = Path(wordmark).read_bytes()
         if not jpeg.startswith(b'\xff\xd8\xff'):
@@ -13,6 +12,11 @@ def masthead(html, wordmark=None):
         image = 'data:image/jpeg;base64,' + base64.b64encode(jpeg).decode('ascii')
         header = header.replace('<span class="pilot-wordmark">Caffé D’arte</span>',
                                 f'<img alt="Caffé D’arte" width="140" height="40" src="{image}">')
+    return header
+
+
+def masthead(html, wordmark=None):
+    header = logo(source('shared-pilot/Masthead.html'),wordmark)
     # The standalone and offline builds have different page containers. Replace
     # only their header and role picker. The original Sheets dialog is separate.
     start = html.index('<header ')

@@ -1,6 +1,6 @@
 // Standalone Lake Otis rehearsal. Do not install alongside the original handlers.
-// No spreadsheet, mail, network, or production integrations. All accounts are
-// explicitly authorized in this project's private Script Properties.
+// No spreadsheet, mail, network, or production integrations. Order roles use
+// a private roster. Catalog access is a separate Workspace domain decision.
 const SHARED_KEY_ = 'lake.shared.v1.';
 const SHARED_ROLES_ = ['barista', 'driver', 'manager'];
 
@@ -31,10 +31,44 @@ function sharedFailure_(err) {
   return {ok:false,status,error:status === 500 ? 'Test service could not confirm the request. Try again.' : err.message};
 }
 
-function doGet() {
+function adminIdentity_() {
+  const email = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
+  const parts = /^([^@\s]+)@([^@\s]+)$/.exec(email);
+  pilotRequire_(ADMIN_DOMAIN_ && parts && parts[2] === ADMIN_DOMAIN_,
+    'Sign in with your company Google account to manage products.',403);
+  return email;
+}
+
+function sharedAdmin(action,payload) {
+  try {
+    const editor = adminIdentity_();
+    const lock = LockService.getScriptLock();
+    pilotRequire_(lock.tryLock(6000),'Another update is saving. Please retry.',503);
+    try {
+      pilotRequire_(editor === adminIdentity_(),'Account changed. Reopen Admin.',403);
+      const data = adminCatalog_(PropertiesService.getScriptProperties(), SHARED_TEST_PRODUCTS_, action, payload);
+      return {ok:true,data};
+    } finally { lock.releaseLock(); }
+  } catch(err) {
+    const failure = sharedFailure_(err);
+    if (failure.status === 409 && err.matchId) failure.matchId = err.matchId;
+    return failure;
+  }
+}
+
+function doGet(e) {
+  const view = e && e.parameter && e.parameter.view;
+  if (view === 'admin') {
+    try { adminIdentity_(); }
+    catch (_) { return HtmlService.createHtmlOutput('Sign in with your company Google account to manage products.'); }
+    return HtmlService.createHtmlOutputFromFile('Admin').setTitle('Products | Lake Otis Admin')
+      .addMetaTag('viewport','width=device-width, initial-scale=1, viewport-fit=cover');
+  }
   // The static HTML shell contains no private values or orders. Every call to
   // sharedSession and sharedPilot checks the signed-in account independently.
-  return HtmlService.createHtmlOutputFromFile('Pilot').setTitle('Lake Otis | Test only')
+  const page = HtmlService.createHtmlOutputFromFile('Pilot');
+  if (view === 'barista') page.setContent(page.getContent().replace('const directBarista = false;', 'const directBarista = true;'));
+  return page.setTitle('Lake Otis | Test only')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
@@ -65,8 +99,16 @@ function sharedPilot(role, action, payload) {
       if (action === 'create' || action === 'correct') {
         pilotRequire_(payload.staff === current.name, 'Select your approved test name.', 403);
       }
-      const getCatalog = () => ({products:SHARED_TEST_PRODUCTS_,staff:[current.name]});
+      let catalog;
+      const getCatalog = () => {
+        if (!catalog) {
+          const all = ADMIN_DOMAIN_ ? adminCatalog_(props, SHARED_TEST_PRODUCTS_, 'read', {}).products : SHARED_TEST_PRODUCTS_;
+          catalog = {products:all.filter(p=>p.active !== false),unavailable:all.filter(p=>p.active === false),staff:[current.name]};
+        }
+        return catalog;
+      };
       const result = pilotProcess_(pilotStorage_(props, SHARED_KEY_), getCatalog, role, action, payload, current);
+      if (role === 'barista' && action === 'read') result.unavailable = getCatalog().unavailable;
       return {ok:true,data:result};
     } finally { lock.releaseLock(); }
   } catch(err) { return sharedFailure_(err); }

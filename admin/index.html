@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Products | Lake Otis Admin</title>
+<style>/* STYLE */</style>
+</head>
+<body>
+<header><div class="wrap brand"><span class="pilot-wordmark">Caffé D’arte</span><span class="admin">Admin</span><span class="pilot">Lake Otis pilot</span></div></header>
+<main class="wrap">
+  <div id="loading" role="status"><div id="progress">Checking your Google account…</div><button id="retry" hidden>Try again</button></div>
+  <div id="catalog" hidden>
+    <div class="heading"><h1>Products</h1>
+      <button id="add" class="primary"><span aria-hidden="true" data-icon="plus"></span>Add product</button>
+    </div>
+    <section class="tools" aria-label="Find a product">
+      <div class="search"><span data-icon="search"></span><input type="search" aria-label="Search products" id="query" placeholder="Search products" autocapitalize="none" autocomplete="off" spellcheck="false" enterkeyhint="search"><button id="clear" aria-label="Clear search" hidden data-icon="close"></button></div>
+      <div class="controls">
+        <div id="filters" role="group" aria-label="Availability">
+          <button data-filter="all" aria-pressed="true">All</button><button data-filter="active" aria-pressed="false">Active</button><button data-filter="inactive" aria-pressed="false">Inactive</button>
+        </div>
+        <label class="category"><span data-icon="filter"></span><span id="filterLabel">Category</span><span data-icon="down"></span><select id="category" aria-label="Filter by category"></select></label>
+      </div>
+    </section>
+    <div class="count"><span id="total" role="status"></span><button id="refresh"><span data-icon="refresh"></span>Refresh</button></div>
+    <div class="list" id="list"></div>
+    <button id="more" hidden>Show more</button>
+    <div id="empty" hidden><h2>No matches</h2><p id="emptyText">Try another name or category.</p><button id="reset">Clear filters</button></div>
+    <footer>Changes apply to the Lake Otis Google pilot.</footer>
+  </div>
+</main>
+<dialog id="sheet" aria-labelledby="title">
+  <form id="form">
+    <div class="sheet-top"><h2 id="title"></h2><button aria-label="Close" type="button" id="close" data-icon="close"></button></div>
+    <div class="sheet-body">
+      <div id="fields">
+        <label>Product name<input id="name" required maxlength="100" placeholder="e.g. Toasted marshmallow" autocomplete="off"></label>
+        <div class="pair">
+          <label>Category<select id="group" required></select></label>
+          <label>Order by<select id="unit" required></select></label>
+        </div>
+        <label id="customLabel" hidden>Custom unit<input id="custom" maxlength="40" placeholder="e.g. sleeve"></label>
+        <details id="details"><summary>Brand &amp; pack size <span>Optional</span></summary>
+          <div class="pair"><label>Brand<input id="brand" maxlength="60" list="brands" placeholder="e.g. Monin" autocomplete="off"></label>
+          <label>Pack size<input id="pack" maxlength="60" placeholder="e.g. 750 mL" autocomplete="off"></label></div>
+        </details>
+        <datalist id="brands"></datalist>
+      </div>
+      <div id="availability" hidden>
+        <p id="question"></p>
+        <fieldset id="reasons"><legend>Reason shown to baristas</legend>
+          <label><input type="radio" name="reason" value="Seasonal" checked>Seasonal</label>
+          <label><input type="radio" name="reason" value="Temporarily out of stock">Temporarily out of stock</label>
+          <label><input type="radio" name="reason" value="No longer available">No longer available</label>
+        </fieldset>
+      </div>
+      <section class="preview"><div class="kicker">Barista preview</div><div id="example"></div><p id="hint"></p></section>
+      <div id="feedback" role="alert" hidden><span id="error"></span><button type="button" id="resolve" hidden></button></div>
+    </div>
+    <div class="sheet-actions"><button type="button" id="cancel">Cancel</button><button type="submit" class="primary" id="save">Save product</button></div>
+  </form>
+</dialog>
+<div id="notice" role="status" hidden></div>
+<script>/* CLIENT */</script>
+</body>
+</html>

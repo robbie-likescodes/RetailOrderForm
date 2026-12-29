@@ -228,6 +228,11 @@ body:has(.ba-sheet[open]), body:has(.ba-dialog[open]) { overflow: hidden; }
 .ba .ba-item + .ba-item { border-top: 1px solid #ebeeec; }
 .ba .ba-item:last-child { border-radius: 0 0 16px 16px; }
 .ba .ba-item.is-selected { background: #f2f9f5; }
+.ba .ba-item.is-paused { background: #f4f5f5; color: #606766; padding-right: 12px; }
+.ba .is-paused small { color: #636968; }
+.ba .ba-pause-reason { max-width: 9.5em; justify-self: end; padding: 5px 9px; border-radius: 10px; background: #e5e8e7; color: #4f5855; font-size: 13px; font-weight: 650; text-align: center; line-height: 1.3; }
+.ba .ba-paused-detail { display: flex; align-items: center; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; }
+.ba .ba-paused-detail button { font-size: 14px; min-height: 44px; color: var(--ba-accent); }
 .ba .ba-item > :nth-child(n+3) { grid-column: 1 / -1; }
 .ba .ba-name { font-size: 16px; font-weight: 630; letter-spacing: -.02em; line-height: 1.26; display: block; }
 .ba .ba-product-title { display: grid; gap: 3px; }
@@ -352,6 +357,7 @@ body:has(.ba-dock) #notice { bottom: max(94px, calc(env(safe-area-inset-bottom) 
 }
 @media (max-width: 309px) {
   .ba .ba-item, .ba .ba-fields { grid-template-columns: minmax(0,1fr); }
+  .ba .ba-pause-reason { justify-self: start; max-width: 100%; }
   .ba .ba-stepper { justify-content: end; }
 }
 .ba h1:focus { outline: none; }

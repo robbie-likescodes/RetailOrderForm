@@ -2,10 +2,35 @@
 
 This is the next step after the original owner's rehearsal. Use a **new
 standalone Apps Script project** (not the original spreadsheet's bound script).
-The shared test uses seven catalog items and fictional orders. There is no
+The basic test uses seven catalog items and fictional orders. There is no
 spreadsheet ID, live order import, email, network access or accounting action.
 
-## Build and install
+## Google Admin pilot
+
+Build the private version with `tools/build_shared_pilot.py OUTPUT --admin-domain example.test`,
+substituting the approved Workspace domain outside the public repository.
+Install all four generated files in the standalone test project. This version
+uses the full active Lake Otis catalog, Google sign-in, the accessing user's
+identity and domain-only deployment access. A missing domain disables Admin.
+
+The Admin link ends in `/exec?view=admin`. Admin checks the active Google
+account on entry and on each read and save, including after acquiring the
+script lock. Everyone in that exact domain can manage the pilot catalog.
+The staff roster still controls order permissions independently. Use
+`/exec?view=barista` with an approved barista account to check changes.
+
+Pick a category and tap Add product. Syrups default to bottles and powders
+to bags. Tap a name to edit its label or pack. Tap its switch to deactivate
+with a reason or to bring it back. New and returning items are featured for
+seven Anchorage dates. Paused products appear only in deliberate searches
+and in affected drafts. Remove the paused line before submitting.
+
+Changes are stored as overrides in the same Google test project's private
+Script Properties. Preserve the product IDs and catalog storage on upgrades.
+The separate offline and hosted practice copies and the live spreadsheet
+do not share this storage. No QuickBooks transactions are generated here.
+
+## Basic seven-item build without Admin
 
 ```sh
 python3 tools/build_shared_pilot.py /path/to/isolated-output

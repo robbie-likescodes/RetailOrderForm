@@ -10,14 +10,14 @@
   let updated = '', stale = new Set(), editScroll = 0, lastCount = null, notesOpen = false;
   let catalogState, basketState, previousFilters;
   const latest = () => data.orders.find(o => o.shop === data.shop);
-  let shortages = new Map(), arrivals = new Map();
+  let shortages = new Map(), arrivals = new Map(), unavailable = new Map(), catalogLabels = new Set();
   const prior = () => draft?.order;
   const oldLine = id => prior()?.lines.find(l => l.id === id);
   const before = id => oldLine(id)?.qty || 0;
   const qty = id => draft.qty[id] || 0;
   const ids = () => Object.keys(draft.qty).filter(id => qty(id) || before(id));
   const changed = () => ids().filter(id => qty(id) !== before(id));
-  const product = id => products.get(id) || oldLine(id) || draft.saved[id];
+  const product = id => products.get(id) || oldLine(id) || draft.saved[id] || unavailable.get(id);
   const unit = p => [...new Set([p.unit, p.pack].filter(Boolean))].join(' · ');
   // Expose only facets that can be read from the catalog label.
   function facet(p, field) {
@@ -67,6 +67,7 @@
   }
   const hasChanges = () => ids().length || draft.notes.trim() || draft.draftVersion;
   function syncText() {
+    if (stale.size) return 'Check the marked items before saving this draft.';
     if (syncError) return syncError;
     if (draft.unsynced || draft.attempt) return 'Saving for morning…';
     if (draft.draftVersion) return Portal.temporary ? 'Practice draft saved until reload.' : 'Saved for the morning shift.';
@@ -83,7 +84,7 @@
     if (!prior() && closed()) {
       draft.unsynced = true;
       clearTimeout(draftTimer);
-      draftTimer = setTimeout(backgroundSave, 450);
+      if (!stale.size) draftTimer = setTimeout(backgroundSave, 450);
       updateStatus();
     }
     remember();
@@ -126,6 +127,21 @@
       remember();
       syncError = error.status === 409 ? 'Another phone changed this draft. Review the latest copy.' :
         'Save unconfirmed. Keep this page open and retry.';
+      // A shop may pause an item while a closing shift is editing. Show
+      // the affected line without discarding other unsaved selections.
+      if (error.status === 409) {
+        try {
+          await load();
+          if ((draft.draftVersion || null) === (data.morningDraft?.version || null)) {
+            checkApproval();
+            if (stale.size) {
+              syncError = '';
+              search = ''; filters = {}; page = 0;
+              edit();
+            }
+          }
+        } catch { /* Keep the unconfirmed draft and allow a retry. */ }
+      }
       throw error;
     } finally { updateStatus(); }
   }
@@ -134,13 +150,19 @@
     if (data && data.shop !== result.shop) throw new Error('Shop changed. Reopen your own shop link.');
     data = result;
     lastClock = clockState();
+    // The server supplies only inactive products this shop may see. Keep
+    // them separate from orderable items, even if an ID appears in both.
+    unavailable = new Map((data.unavailable || []).map(p => [p.id,p]));
+    data.products = data.products.filter(p => !unavailable.has(p.id) && p.active !== false);
     products = new Map(data.products.map(p => [p.id, p]));
+    if (topics.length) catalogLabels = new Set([...data.products,...unavailable.values()].map(topicKey));
     // Orders arrive newest first. Never skip an open or filled order to
     // resurrect an older shortage. An unrecorded delivery is not zero.
     const last = latest();
     shortages = new Map();
     if (last?.completedAt) {
       for (const line of last.lines) {
+        if (unavailable.has(line.id)) continue;
         if (Number.isInteger(line.qty) && Number.isInteger(line.delivered) &&
             line.delivered >= 0 && line.qty > line.delivered) shortages.set(line.id,line);
       }
@@ -324,7 +346,7 @@
     if (resume && !order && ids().length) category = '_basket';
     checkApproval();
     edit();
-    if (!order && (draft.attempt || draft.unsynced)) backgroundSave();
+    if (!order && (draft.attempt || (draft.unsynced && !stale.size))) backgroundSave();
     else if (!order && closed() && (!draft.draftVersion || draft.localChanges) && hasChanges()) saveDraft();
   }
   function reconcile(o) {
@@ -612,6 +634,7 @@
   const normalize = text => String(text??'').replace(/₂/g,'2').normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
     .toLowerCase().replace(/\b(?:sf|sugar[ -]*free|zero[ -]*sugar)\b/g,' sugarfree ')
     .replace(/\bsharpies\b/g,'sharpie').replace(/\b(?:and|of)\b|&/g,' ')
+    .replace(/\begg[ -]*nog\b/g,'egg nog')
     .replace(/(\d)[ -]?(?:ounces?|oz)\b/g,'$1oz').replace(/(\d)\s+(ml|lb|liter)\b/g,'$1$2')
     .replace(/[^a-z0-9]+/g,' ').trim();
   function includesTerm(hay, term) {
@@ -652,6 +675,7 @@
   // Suggestions are optional, shop-supplied text. They have no product ID and
   // cannot generate a line, change a count, or make an empty order valid.
   const topics = Portal.officeRequests || [];
+  const topicKey = t => t.category + '|' + normalize(t.name);
   const notePrefix = topic => 'Office review requested • '+topic.name+' × ';
   function requestLine(topic) {
     const prefix=notePrefix(topic);
@@ -663,7 +687,8 @@
     const terms=query.split(' ');
     const hits=topics.filter(t=>{
       const hay=normalize(t.name+' '+(t.terms || ''));
-      return (!category || category===t.category) && terms.every(word=>includesTerm(hay,word));
+      return (!category || category===t.category) && terms.every(word=>includesTerm(hay,word)) &&
+        (requestLine(t) || !catalogLabels.has(topicKey(t)));
     });
     if (!hits.length) return '';
     const controls=hits.map(t=>{
@@ -683,6 +708,7 @@
     const topic=topics[index];
     if (!topic || prior() || view!=='edit' || category==='_basket') return;
     const line=requestLine(topic);
+    if (!line && catalogLabels.has(topicKey(topic))) return;
     let value;
     if (line) value=draft.notes.split('\n').filter(s=>s!==line).join('\n');
     else {
@@ -716,7 +742,9 @@
     el.querySelector('[data-op=all-products]').setAttribute('aria-pressed',String(!basket));
     el.querySelector('[data-op=in-order]').setAttribute('aria-pressed',String(basket));
     el.querySelector('[data-op=clear-search]').hidden=!search;
-    let list=basket ? ids().map(product).filter(Boolean) : data.products.filter(p=>!category || p.category===category);
+    const catalog = !basket && normalize(search) && unavailable.size ?
+      [...data.products,...unavailable.values()] : data.products;
+    let list=basket ? ids().map(product).filter(Boolean) : catalog.filter(p=>!category || p.category===category);
     const choices=[];
     const fields=category && !basket ? Object.keys(facetLabels) : [];
     for (const field of fields) {
@@ -759,7 +787,7 @@
     }
     return [...groups.entries()].map(([name, items]) =>
       `<section class="ba-product-group"><h3 class="ba-group">${esc(name)}</h3>${items.map(p =>
-        `<article class="ba-item ${qty(p.id) ? 'is-selected' : ''} ${before(p.id) && !qty(p.id) ? 'ba-removed' : ''}" data-product="${esc(p.id)}">${lineHTML(p)}</article>`).join('')}</section>`).join('');
+        `<article class="ba-item ${unavailable.has(p.id) ? 'is-paused' : qty(p.id) ? 'is-selected' : ''} ${before(p.id) && !qty(p.id) ? 'ba-removed' : ''}" data-product="${esc(p.id)}">${lineHTML(p)}</article>`).join('')}</section>`).join('');
   }
   function lineHTML(p) {
     const id = p.id, q = qty(id), previous = before(id), l = oldLine(id);
@@ -767,6 +795,13 @@
       <span>Ordered <b>${l.qty}</b></span><span>Picked <b>${l.picked ?? '—'}</b></span><span>Delivered <b>${l.delivered ?? '—'}</b></span>
       ${previous ? button('remove','Remove','ba-remove') : ''}</div>` : '';
     const title = productTitle(p);
+    if (unavailable.has(id)) {
+      const reason = unavailable.get(id).reason || 'Unavailable';
+      const detail = stale.has(id) ? q + ' in draft' : previous ? previous + ' originally ordered' : '';
+      return title + '<div class="ba-pause-reason">' + esc(reason) + '</div>' +
+        (detail ? '<div class="ba-paused-detail"><small>'+detail+'</small>' +
+          (stale.has(id) ? button('undo',previous ? 'Restore original' : 'Remove from draft') : '')+'</div>' : '');
+    }
     if (stale.has(id)) return title + button('undo',previous ? 'Restore original' : 'Clear selection') +
       warn('Product changed or retired. Clear this edit and choose again.');
     if (!products.has(id)) return title + '<small>Retired product · original line retained</small>';
@@ -801,13 +836,14 @@
     if (!fromReminder && draft.reorders) delete draft.reorders[id];
     stale.delete(id);
     draft.qty[id] = n;
-    if (n) draft.saved[id] = products.get(id);
+    if (n) draft.saved[id] = products.get(id) || oldLine(id);
     else delete draft.saved[id];
     saveDraft();
   }
   function change(article, raw, explicit = false) {
     const id = article.dataset.product;
     const n = Number(raw), input = article.querySelector('input');
+    if ((!products.has(id) || stale.has(id)) && n !== before(id)) return;
     const zero = !n && before(id) && !explicit;
     const error = zero ? 'Tap Remove to cancel an existing line.' :
       (!/^\d*$/.test(String(raw)) || n > 9999 || input?.validity.badInput && !explicit ? 'Enter a whole count up to 9999.' : '');
