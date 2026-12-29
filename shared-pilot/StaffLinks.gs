@@ -3,11 +3,11 @@
 function doGet(e) {
   const role = e && e.parameter && e.parameter.view;
   if (role !== 'barista' && role !== 'driver')
-    return HtmlService.createHtmlOutput('Open the full Lake Otis link for your role.');
+    return HtmlService.createHtmlOutput('Open the full pilot link for your role.');
   return linkPage_(role);
 }
 
-function staffLink(role,token,action,payload) {
+function staffLink(role,token,action,payload,selectedShop) {
   function verify() {
     const message='Open the full link for your role. Ask the office for a new link if needed.';
     pilotRequire_(role === 'barista' || role === 'driver',message,403);
@@ -21,6 +21,21 @@ function staffLink(role,token,action,payload) {
     pilotRequire_(!mismatch,message,403);
     return role;
   }
-  return linkRun_(verify,(storage,getCatalog,approvedRole) =>
-    staffOrders_(storage,getCatalog,approvedRole,action,payload));
+  return linkRun_(verify,(storeFor,getCatalog,approvedRole) => {
+    if (approvedRole === 'barista') {
+      return staffOrders_(storeFor(selectedShop),getCatalog,approvedRole,action,payload);
+    }
+    // Route driver updates by the actual saved order, never a shop supplied
+    // by the device. The per-shop core still verifies version and payload.
+    pilotRequire_((selectedShop === undefined || selectedShop === '') &&
+      ['read','ack','pick','depart','deliver','finish'].includes(action),
+      'Use the Driver link for picking and delivery only.',403);
+    pilotRequire_(payload && typeof payload === 'object' && !Array.isArray(payload) &&
+      !('shop' in payload) && JSON.stringify(payload).length <= 25000,'Invalid driver request.',400);
+    const orders = linkOrders_(storeFor);
+    if (action === 'read') return {shops:PILOT_SHOPS_,orders,products:[],staff:[]};
+    const order = orders.find(o=>o.id === payload.orderId);
+    pilotRequire_(order,'Order unavailable.',404);
+    return staffOrders_(storeFor(order.shop),getCatalog,approvedRole,action,payload);
+  });
 }

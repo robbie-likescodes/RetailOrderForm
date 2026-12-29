@@ -378,7 +378,7 @@ function managerReportTools() {
   }
   function compare(){
     if(!model.orders.length) return `<div class="mg-card mg-empty"><h2>No orders in this period</h2>
-      <p>${sample?'The five-shop sample covers '+span(index.start,index.end)+'.':'Create a Lake Otis test order in Barista and return here to review it.'}</p>
+      <p>${sample?'The five-shop sample covers '+span(index.start,index.end)+'.':'Create a test order in Barista and return here to review it.'}</p>
       ${data.orders.length&&range!=='All dates'?btn('data-range="All dates"','Show all dates','mg-primary'):''}${Portal.managerExample&&!sample?btn('data-source="sample"','Try five sample shops','mg-link'):''}</div>`;
     if(!category && !item) return matrix(true)+matrix(false);
     return headline()+(model.groups.length?matrix(false):'<p class="mg-empty">No matching lines in the submitted orders.</p>');
@@ -397,7 +397,7 @@ function managerReportTools() {
   const close=()=>$('mg-dialog').close();
   function showSource() {
     openPanel('source','Choose orders',`<p class="mg-muted">Both views use fictional data. Your practice orders stay separate.</p>
-      ${[['sample','Five-shop sample','Compare all five shops across three calendar years.'],['practice','My test orders','Review the Lake Otis orders you created in this tab.']].map(([k,n,descr])=>
+      ${[['sample','Five-shop sample','Compare all five shops across three calendar years.'],['practice','My test orders','Review the pilot orders you created in this tab.']].map(([k,n,descr])=>
         btn('data-source="'+k+'"','<span><b>'+n+'</b><small>'+descr+'</small></span>'+icon((k==='sample')===sample?'check':'next'),'mg-option')).join('')}`);
   }
   function showShops() {

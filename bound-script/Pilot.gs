@@ -61,7 +61,7 @@ function pilotCatalog_(book) {
 // Compressed, owner-scoped rehearsal snapshots. Write to the inactive slot,
 // verify it, then publish a single pointer containing its length. Keep the
 // previous slot intact until the next save. Reject growth before hitting limits.
-function pilotStorage_(props, prefix) {
+function pilotStorage_(props, prefix, shop = 'Lake Otis') {
   const head = prefix + 'head';
   function readSlot(slot, count) {
     pilotRequire_(['a','b'].includes(slot) && Number.isInteger(count) && count > 0 && count <= 24,
@@ -76,6 +76,7 @@ function pilotStorage_(props, prefix) {
     return encoded;
   }
   return {
+    shop,
     load() {
       const raw = props.getProperty(head);
       if (raw === null) return {orders: [], receipts: []};
@@ -84,10 +85,11 @@ function pilotStorage_(props, prefix) {
       const zipped = Utilities.newBlob(Utilities.base64Decode(encoded), 'application/gzip');
       const state = JSON.parse(Utilities.ungzip(zipped).getDataAsString('UTF-8'));
       pilotRequire_(Array.isArray(state.orders) && Array.isArray(state.receipts) &&
-        state.orders.every(o => o.shop === 'Lake Otis'), 'Invalid pilot data.', 503);
+        state.orders.every(o => o.shop === shop), 'Invalid pilot data.', 503);
       return state;
     },
     save(state) {
+      pilotRequire_(state.orders.every(o => o.shop === shop), 'Invalid shop in pilot save.', 503);
       const raw = props.getProperty(head);
       const slot = raw && JSON.parse(raw).slot === 'a' ? 'b' : 'a';
       const encoded = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(state))).getBytes());
@@ -112,6 +114,9 @@ function pilotSignature_(value) {
 }
 
 function pilotProcess_(storage, getCatalog, role, action, p, identity, clock = () => new Date()) {
+  // Only the link server supplies a shop-specific store. The owner rehearsal
+  // and legacy test builds stay fixed to Lake Otis, independent of payload.
+  const shop = storage.shop || 'Lake Otis';
   // Called under the write lock. Neither the clock nor the zone comes from the browser.
   function shopTime(now) {
     const timeZone = 'America/Anchorage';
@@ -132,13 +137,13 @@ function pilotProcess_(storage, getCatalog, role, action, p, identity, clock = (
   pilotRequire_(typeof role === 'string' && Object.prototype.hasOwnProperty.call(roles,role) &&
     (action === 'read' || roles[role].includes(action)), 'Invalid test role or action.', 403);
   pilotRequire_(p && typeof p === 'object' && !Array.isArray(p) &&
-    (!('shop' in p) || p.shop === 'Lake Otis'), 'Invalid shop or request.', 403);
+    (!('shop' in p) || p.shop === shop), 'Invalid shop or request.', 403);
   const state = storage.load();
   const orders = state.orders;
   const morningDraft = state.morningDraft || null;
   if (action === 'read') {
     const catalog = role === 'driver' ? {products: []} : getCatalog();
-    return {shop:'Lake Otis', shops:identity ? ['Lake Otis'] : ['Boniface','Camelot','Huffman','Lake Otis','Muldoon'],
+    return {shop, shops:identity ? [shop] : ['Boniface','Camelot','Huffman','Lake Otis','Muldoon'],
       staff: role === 'barista' ? catalog.staff : [], products: catalog.products, orders,
       ...(role === 'barista' ? {morningDraft, ...shopTime(clock())} : {})};
   }
@@ -186,7 +191,7 @@ function pilotProcess_(storage, getCatalog, role, action, p, identity, clock = (
         // Reuse the pure order validator for quantities, availability and product
         // snapshots. A draft has no staff attribution, order ID or events.
         const checked = pilotApply_(null, 'create', drafting ? {...p, staff:catalog.staff[0]} : p,
-          catalog, now.toISOString(), 'draft');
+          catalog, now.toISOString(), 'draft', undefined, shop);
         items = checked.lines.map(({id,name,category,unit,pack,brand,variant,qty}) =>
           ({id,name,category,unit,pack,brand,variant,qty}));
       }
@@ -205,9 +210,11 @@ function pilotProcess_(storage, getCatalog, role, action, p, identity, clock = (
       return {draftSaved:true, morningDraft:draft};
     }
   }
-  const id = creating ? 'LO-TEST-' + Utilities.getUuid().slice(0,13).toUpperCase() : p.orderId;
+  const code = shop === 'Lake Otis' ? 'LO' : shop.toUpperCase().replace(/\s+/g,'');
+  const id = creating ? code + '-TEST-' + Utilities.getUuid().slice(0,13).toUpperCase() : p.orderId;
   pilotRequire_(!creating || !orders.some(o => o.id === id), 'Test ID conflict. Retry.');
-  const updated = pilotApply_(orders[index], action, p, catalog, now.toISOString(), id, identity ? identity.name : 'Owner rehearsal');
+  const updated = pilotApply_(orders[index], action, p, catalog, now.toISOString(), id,
+    identity ? identity.name : 'Owner rehearsal', shop);
   if (identity) updated.events[updated.events.length - 1].actor = identity.name;
   if (creating) {
     orders.unshift(updated);

@@ -38,8 +38,10 @@ function project(){
     return context;
   };
   const staff=script('staff'),office=script('office');
-  const call=(r,a='read',p={},key=keys[r])=>JSON.parse(JSON.stringify(staff.staffLink(r,key,a,p)));
-  return {clock,staff,office,call};
+  const call=(r,a='read',p={},key=keys[r],shop=r==='barista'?'Lake Otis':'')=>
+    JSON.parse(JSON.stringify(staff.staffLink(r,key,a,p,shop)));
+  const at=(shop,a='read',p={})=>call('barista',a,p,keys.barista,shop);
+  return {clock,staff,office,call,at,store};
 }
 test('build deploys only role-specific RPCs and pages, with no raw links or account data in the shell',()=>{
   const {staff,office,clock}=project();
@@ -53,7 +55,7 @@ test('build deploys only role-specific RPCs and pages, with no raw links or acco
     const html=ctx.doGet({parameter:{view}}).html;
     assert(!html.includes('__PILOT_VIEW__'));
     assert(html.includes('const role="'+view+'"'));
-    assert.doesNotMatch(html,/Switch role|Choose your|data-role=|example\.test/);
+    assert.doesNotMatch(html,/Switch role|Choose your role|data-role=|example\.test/);
     assert.doesNotThrow(()=>new vm.Script(html.match(/<script>([\s\S]*)<\/script>/)[1]));
   }
   for (const [ctx,view] of [[staff,'manager'],[staff,'admin'],[office,'barista'],[office,'driver'],[office,'']])
@@ -99,4 +101,162 @@ test('only the right link can read or act on its own role, and only managers can
   assert.equal(draft.data.draftSaved,true);
   assert.equal(office.managerOrders().data.orders.length,1);
   assert(!('morningDraft' in office.managerOrders().data));
+});
+
+const shops=['Boniface','Camelot','Huffman','Lake Otis','Muldoon'];
+const signed=(qty=1)=>({requestId:randomUUID(),firstName:'Test',lastName:'Opener',
+  signature:[[[0,0],[3,22],[48,65]]],items:[{id:'7',qty}]});
+
+test('a store must be selected explicitly and a payload cannot substitute another store',()=>{
+  const {staff,call,at,store}=project();
+  const original=[...store];
+  assert.equal(staff.staffLink('barista',keys.barista,'read',{}).status,403);
+  for(const shop of ['',null,{},['Muldoon'],' Lake Otis','lake otis','Other','__proto__']){
+    assert.equal(at(shop).status,403);
+    assert.equal(at(shop,'create',{...signed(),shop:'Lake Otis'}).status,403);
+  }
+  assert.equal(at('Boniface','read',{shop:'Camelot'}).status,403);
+  assert.equal(at('Huffman','create',{...signed(),shop:'Lake Otis'}).status,403);
+  assert.equal(at('Huffman','saveDraft',{requestId:randomUUID(),shop:'Lake Otis',items:[]}).status,403);
+  assert.equal(call('driver','read',{},keys.driver,'Camelot').status,403);
+  assert.equal(staff.staffLink('driver',keys.driver,'read',{}).ok,true);
+  assert.deepEqual([...store],original);
+});
+
+test('the five stores share catalog changes but never orders, corrections or receipts',()=>{
+  const {clock,store,at,office,call}=project();
+  const added=office.sharedAdmin('add',{requestId:randomUUID(),name:'Test Mango',category:'Syrups',unit:'bottle'});
+  assert(added.ok,added.error);
+  const requestId=randomUUID();
+  const orders=shops.map((shop,i)=>{
+    clock.now=new Date(Date.parse(clock.now)+1000).toISOString();
+    const first=at(shop).data;
+    assert.equal(first.shop,shop);
+    assert.deepEqual(first.shops,[shop]);
+    assert.deepEqual(first.orders,[]);
+    assert(first.products.some(p=>p.id===added.data.changedId));
+    assert.equal(at(shop,'checkSubmission',{requestId}).status,404);
+    const p={...signed(i+1),requestId,lastName:shop};
+    const saved=at(shop,'create',p);
+    assert(saved.ok,saved.error);
+    assert.equal(saved.data.shop,shop);
+    assert.deepEqual(at(shop,'create',p).data,saved.data);
+    return saved.data;
+  });
+  assert(store.has('lake.shared.v1.head'));
+  assert.match(orders[3].id,/^LO-TEST-/);
+  assert.equal(new Set(orders.map(o=>o.id)).size,5);
+  for (const [i,shop] of shops.entries()){
+    assert.deepEqual(at(shop).data.orders,[orders[i]]);
+    assert.deepEqual(at(shop,'checkSubmission',{requestId}).data,orders[i]);
+  }
+  const correct={...signed(12),version:1,orderId:orders[0].id};
+  assert.equal(at('Huffman','correct',correct).status,404);
+  const revision=at('Boniface','correct',correct).data;
+  assert.equal(revision.revision,2);
+  assert.equal(at('Huffman','checkSubmission',{requestId:correct.requestId}).status,404);
+  assert.deepEqual(at('Huffman').data.orders,[orders[2]]);
+  const driver=call('driver').data;
+  assert.deepEqual(driver.orders.map(o=>o.shop),[...shops].reverse());
+  assert.doesNotMatch(JSON.stringify(driver),/signature|receipts|morningDraft/i);
+  const manager=JSON.parse(JSON.stringify(office.managerOrders().data));
+  assert.deepEqual(manager.shops,shops);
+  assert(!manager.shop);
+  assert.deepEqual(manager.orders.map(o=>o.id),driver.orders.map(o=>o.id));
+  for(const o of manager.orders) {
+    assert.equal(o.signatures[0].lastName,o.shop);
+    assert.equal(o.signatures.length,o.shop==='Boniface'?2:1);
+  }
+});
+
+test('driver updates follow the saved order across stores and reject conflicting destinations',()=>{
+  const {call,at,office}=project();
+  const a=at('Camelot','create',signed()).data;
+  const b=at('Muldoon','create',signed()).data;
+  const pick={orderId:b.id,version:1,productId:'7',qty:1,requestId:randomUUID()};
+  assert.equal(call('driver','pick',{...pick,shop:'Camelot'}).status,400);
+  assert.equal(call('driver','pick',{...pick,orderId:'missing'}).status,404);
+  const result=call('driver','pick',pick);
+  assert(result.ok,result.error);
+  assert.deepEqual(call('driver','pick',pick),result);
+  assert.equal(call('driver','pick',{...pick,requestId:randomUUID()}).status,409);
+  for(const [action,version,fields] of [['depart',2,{}],['deliver',3,{productId:'7',qty:1}],['finish',4,{}]]){
+    const saved=call('driver',action,{orderId:b.id,version,requestId:randomUUID(),...fields});
+    assert(saved.ok,saved.error);
+    assert.equal(saved.data.shop,'Muldoon');
+  }
+  assert(at('Muldoon').data.orders[0].completedAt);
+  assert(office.managerOrders().data.orders.find(o=>o.id===b.id).completedAt);
+  assert.deepEqual(at('Camelot').data.orders,[a]);
+  assert.deepEqual(at('Lake Otis').data.orders,[]);
+});
+
+test('after-hours drafts and morning submission are independent at each store',()=>{
+  const {clock,at,call,office}=project();
+  clock.now='2026-12-30T00:01:00Z';
+  const drafts=shops.map((shop,i)=>{
+    const draft=at(shop,'saveDraft',{requestId:randomUUID(),items:[{id:'7',qty:i+2}],notes:shop});
+    assert(draft.ok,draft.error);
+    return draft.data.morningDraft;
+  });
+  assert.deepEqual(call('driver').data.orders,[]);
+  assert.equal(office.managerOrders().data.orders.length,0);
+  clock.now='2026-12-30T15:00:00Z';
+  const p=signed(2);
+  assert.equal(at(shops[0],'create',{...p,draftVersion:drafts[1].version}).status,409);
+  assert(at(shops[0],'create',{...p,draftVersion:drafts[0].version}).ok);
+  for(const [i,shop] of shops.entries())
+    assert.deepEqual(at(shop).data.morningDraft,i?drafts[i]:null);
+  assert.deepEqual(call('driver').data.orders.map(o=>o.shop),[shops[0]]);
+});
+
+test('storage pressure preserves the previous snapshots across all five stores',()=>{
+  const {store,at}=project();
+  const previous=at('Lake Otis','create',signed()).data;
+  store.set('lake.shared.v1.other','a'.repeat(384000));
+  const before=[...store];
+  assert.equal(at('Boniface','create',signed()).status,507);
+  assert.equal(at('Lake Otis','create',signed()).status,507);
+  assert.deepEqual([...store],before);
+  assert.deepEqual(at('Lake Otis').data.orders,[previous]);
+  assert.deepEqual(at('Boniface').data.orders,[]);
+});
+
+test('Barista starts on a fresh picker, makes one request per choice and rejects a mismatched store',async()=>{
+  const {staff,office}=project();
+  const html=staff.doGet({parameter:{view:'barista'}}).html;
+  assert.doesNotMatch(office.doGet({parameter:{view:'manager'}}).html,/showStores\(|\.staffLink\(/);
+  const source=html.match(/<script>([\s\S]*)<\/script>/)[1];
+  const list=[], calls=[], message={removeAttribute(){},setAttribute(){}};
+  const app={querySelector:selector=>selector==='.store-list'?{append:b=>list.push(b)}:message,
+             querySelectorAll:()=>list};
+  const run={withFailureHandler(){return this},withSuccessHandler(done){this.done=done;return this},
+    staffLink(...args){calls.push(args)}};
+  const document={
+    getElementById:id=>id==='app'?app:{},
+    createElement:()=>({append(text){this.label=text},setAttribute(){},removeAttribute(){},focus(){}})
+  };
+  const context={window:{scrollTo(){}},document,clearTimeout,setTimeout,
+    google:{script:{run,url:{getLocation:fn=>fn({hash:keys.barista})}}}};
+  vm.runInNewContext(source,context);
+  assert.match(app.innerHTML,/Select your store/);
+  assert.deepEqual(list.map(b=>b.label),shops);
+  assert(!context.window.Portal);
+  assert.equal(calls.length,0);
+  const loading=list[0].onclick();
+  await list[1].onclick();
+  assert.equal(calls.length,1);
+  assert.equal(calls[0][4],'Boniface');
+  run.done({ok:true,data:{shop:'Lake Otis'}});
+  await loading;
+  assert.match(message.textContent,/confirm this store/);
+  assert(list.every(b=>!b.disabled));
+  assert(!context.window.Portal);
+  const retry=list[2].onclick();
+  await Promise.resolve();
+  assert.equal(calls[1][4],'Huffman');
+  run.done({ok:false,error:'Try again'});
+  await retry;
+  assert.equal(message.textContent,'Try again');
+  assert(list.every(b=>!b.disabled));
 });

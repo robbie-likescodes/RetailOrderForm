@@ -19,19 +19,23 @@ from pilot_header import logo
 
 def role_page(roles, wordmark=None):
     staff = 'barista' in roles
+    shops = json.loads(source('pilot/catalog.json'))['shops']
     styles = {r: source(r+'/styles.css') for r in roles}
     apps = ',\n'.join(r+':function(Portal,localStorage){\n'+source(r+'/app.js')+'\n}' for r in roles)
     if re.search(r'</script', apps, re.I):
         raise ValueError('Unexpected script terminator')
     suggestions = json.loads(source('pilot/office-requests.json')) if staff else []
-    call = ('run.staffLink(role,token,action,JSON.parse(JSON.stringify(payload)));' if staff
+    call = ('run.staffLink(role,token,action,JSON.parse(JSON.stringify(payload)),shop);' if staff
             else "if(action!=='read') return failed(); run.managerOrders();")
-    start = ("google.script.url.getLocation(loc=>start(String(loc.hash||'').replace(/^#/,'')));" if staff
-             else 'start();')
-    return logo(source('shared-pilot/RolePage.html')
+    start = ("const key=new Promise(done=>google.script.url.getLocation(loc=>done(String(loc.hash||'').replace(/^#/,''))));"
+             "if(role==='barista')showStores();else start('');" if staff else 'start();')
+    # The office shell never sees a staff link, reads a URL fragment or mounts a store picker.
+    template = 'shared-pilot/RolePage.html' if staff else 'shared-pilot/OfficePage.html'
+    return logo(source(template)
                 .replace('/* BASE_STYLE */',source('shared/branding.css'))
                 .replace('/* ROLE_STYLES */ {}',literal(styles))
                 .replace('/* ROLE_APPS */',apps)
+                .replace('/* SHOP_NAMES */ []',literal(shops))
                 .replace('/* OFFICE_REQUESTS */ []',literal(suggestions))
                 .replace('/* CALL_SERVER */',call)
                 .replace('/* START_PAGE */',start),wordmark)
@@ -47,12 +51,18 @@ def build_roles(domain, owner, tokens, wordmark=None):
     digests = {r:base64.urlsafe_b64encode(hashlib.sha256(k.encode()).digest()).decode().rstrip('=')
                for r,k in tokens.items()}
     base = build_base(wordmark,admin_domain=domain)
+    catalog = json.loads(source('pilot/catalog.json'))
+    shops = catalog['shops']
+    if not shops or len(shops) != len(set(shops)) or 'Lake Otis' not in shops:
+        raise ValueError('Check the pilot store list')
+    if any(set(p.get('shops', shops)) != set(shops) for p in catalog['products'] if p['active']):
+        raise ValueError('Configure store-specific product access before deploying a restricted catalog')
     server = base['Code.gs']
     source_server = source('shared-pilot/Server.gs')
     logic = server.split(source_server)[0]
     # No domain, manager roster, Google identity or catalog mutation RPC in the staff version.
     logic = re.sub(r'^const ADMIN_DOMAIN_ = .*?;\n','',logic,flags=re.M)
-    common = (logic + "\nconst SHARED_KEY_ = 'lake.shared.v1.';\n" +
+    common = (logic + "\nconst SHARED_KEY_ = 'lake.shared.v1.';\nconst PILOT_SHOPS_ = " + literal(shops) + ";\n" +
               section(source_server,'sharedFailure_')+'\n'+source('shared-pilot/LinkCommon.gs'))
     staff = (common+'\nconst STAFF_DIGESTS_ = '+literal(digests)+';\n'+
              source('shared-pilot/StaffOrders.gs')+'\n'+source('shared-pilot/StaffLinks.gs'))

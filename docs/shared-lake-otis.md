@@ -1,8 +1,8 @@
-# Shared Lake Otis rehearsal
+# Shared retail order rehearsal
 
 ## Current pilot with separate links
 
-Use one isolated standalone Apps Script project for fictional Lake Otis
+Use one isolated standalone Apps Script project for fictional retail
 orders. Its two pinned versions share the same Script Properties, script
 lock and pilot catalog. There is no live order import, email or accounting
 action. Keep the original spreadsheet's bound script separate.
@@ -34,8 +34,8 @@ An optional `--wordmark PATH` embeds the approved private image.
 
 | Link pattern | Access |
 | --- | --- |
-| `STAFF_URL?view=barista#BARISTA_LINK_KEY` | Anyone with this complete link can create and correct Lake Otis orders. |
-| `STAFF_URL?view=driver#DRIVER_LINK_KEY` | Anyone with this complete link can pick and deliver Lake Otis orders. |
+| `STAFF_URL?view=barista#BARISTA_LINK_KEY` | Anyone with this complete link can select a store, create orders and correct that store’s most recent order. |
+| `STAFF_URL?view=driver#DRIVER_LINK_KEY` | Anyone with this complete link can pick and deliver orders for all pilot stores. |
 | `OFFICE_URL?view=manager` | The signed-in owner or a company account with the manager role can review orders and signatures. |
 | `OFFICE_URL?view=admin` | Any signed-in account in the exact company domain can manage pilot products. |
 
@@ -43,10 +43,27 @@ Use the actual values of the placeholders and preserve the fragment after
 `#` when copying the private staff links. A name and drawing record who
 claimed the order. They do not authenticate an individual's identity.
 
+### Store selection
+
+Barista opens on **Select your store** every time. Boniface, Camelot,
+Huffman, Lake Otis and Muldoon come from the pilot catalog. No order data
+loads until a selection is made. Use **Change store** on the shop home
+screen to switch. The editor and signature screen stay with that store.
+The shared Barista link lets its holder select any of these five shops.
+
+Lake Otis retains its original storage keys. Each other store has a separate
+order history, draft, shortage list, signature history and retry receipts.
+Driver and Manager aggregate submitted orders across stores. Drafts never
+enter those lists. All shops use the same pilot catalog, including Admin
+updates. The build rejects store-restricted active products until separate
+catalog rules are configured.
+
 ### Check the current pilot
 
 Open each staff link on a different device. Check for direct entry without
-a Google prompt. Confirm that switching the view with the same key gives
+a Google prompt. Check each store and switch back to confirm that drafts
+stay with the correct shop. Reload to verify that no store is preselected.
+Confirm that switching the view with the same key gives
 no access. Use fictional data. Check that submitting requires a first name,
 last name and drawn signature. Verify one receipt on a retry, a fresh
 signature for a correction, the revised pick on Driver and both signed

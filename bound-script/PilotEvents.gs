@@ -1,7 +1,6 @@
-// Pure order transition for the Lake Otis rehearsal. The caller verifies identity,
+// Pure order transition for a single shop. The caller verifies identity,
 // shop access, latest-order selection and retries under its write lock. No I/O here.
-function pilotApply_(order, action, p, catalog, stamp, newId, actor) {
-  const shop = 'Lake Otis';
+function pilotApply_(order, action, p, catalog, stamp, newId, actor, shop = 'Lake Otis') {
   const reasons = ['Out of stock', 'Could not locate', 'Other', 'Unknown'];
   const initial = action === 'create';
   const editing = action === 'correct';

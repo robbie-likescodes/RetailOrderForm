@@ -1,5 +1,50 @@
-// Both versions of the same standalone Apps Script project share one isolated
-// Lake Otis order store and the Admin catalog. No live spreadsheet or mail.
+// Both deployments share the pilot catalog and one isolated snapshot per shop.
+// The cache lives for one request under the project lock. Re-read after writing
+// so pilotStorage_ still verifies the inactive slot before publishing it.
+function linkStores_(props) {
+  let snapshot = props.getProperties();
+  const cache = {
+    getProperty:key => snapshot[key] ?? null,
+    getProperties:() => snapshot,
+    setProperties(chunks) {
+      // Reserve space for the separate Admin catalog and project settings.
+      // Count both slots and any leftover chunks across all shops.
+      let size = 0;
+      for (const [key,value] of Object.entries({...snapshot,...chunks})) {
+        if (key.startsWith(SHARED_KEY_)) size += value.length;
+      }
+      pilotRequire_(size <= 384000,'Test storage full. Existing orders preserved.',507);
+      props.setProperties(chunks,false);
+      snapshot = props.getProperties();
+    },
+    setProperty(key,value) {
+      props.setProperty(key,value);
+      pilotRequire_(props.getProperty(key) === value,'Save unconfirmed. Please retry.',503);
+      snapshot[key] = value;
+    }
+  };
+  return shop => {
+    pilotRequire_(PILOT_SHOPS_.includes(shop),'Select a store to continue.',403);
+    // Keep the original Lake Otis orders, drafts and receipts in place.
+    const prefix = shop === 'Lake Otis' ? SHARED_KEY_ : SHARED_KEY_ + 'shop.' + shop + '.';
+    return pilotStorage_(cache,prefix,shop);
+  };
+}
+
+// Only the driver and manager may read across shops. Exclude drafts, receipts
+// and signatures from orders. The manager independently attaches signatures.
+function linkOrders_(storeFor,project = state => state.orders) {
+  const orders = [], ids = new Set();
+  for (const shop of PILOT_SHOPS_) {
+    for (const order of project(storeFor(shop).load())) {
+      pilotRequire_(!ids.has(order.id),'Duplicate pilot order ID. Stop and review.',503);
+      ids.add(order.id);
+      orders.push(order);
+    }
+  }
+  return orders.sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+}
+
 function linkRun_(verify,run) {
   try {
     const principal = verify();
@@ -16,7 +61,7 @@ function linkRun_(verify,run) {
         }
         return catalog;
       };
-      const result = run(pilotStorage_(props,SHARED_KEY_),getCatalog,principal);
+      const result = run(linkStores_(props),getCatalog,principal);
       return {ok:true,data:result};
     } finally {lock.releaseLock();}
   } catch(e) {return sharedFailure_(e);}
@@ -25,6 +70,6 @@ function linkRun_(verify,run) {
 function linkPage_(role) {
   const page = HtmlService.createHtmlOutputFromFile('Pilot');
   page.setContent(page.getContent().replace('"__PILOT_VIEW__"',JSON.stringify(role)));
-  return page.setTitle('Lake Otis | '+role[0].toUpperCase()+role.slice(1))
+  return page.setTitle('Retail orders | '+role[0].toUpperCase()+role.slice(1))
     .addMetaTag('viewport','width=device-width, initial-scale=1, viewport-fit=cover');
 }

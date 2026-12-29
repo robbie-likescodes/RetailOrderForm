@@ -155,7 +155,7 @@
   }
   async function load() {
     const result = await Portal.read();
-    if (data && data.shop !== result.shop) throw new Error('Shop changed. Reopen your own shop link.');
+    if (data && data.shop !== result.shop) throw new Error('Store changed. Reopen the Barista link.');
     data = result;
     lastClock = clockState();
     // The server supplies only inactive products this shop may see. Keep
@@ -244,8 +244,10 @@
       <div class="ba-summary-meta">${esc(dateShort(o.date))} · ${itemCount(o.lines.filter(l=>l.qty>0).length)} · ${esc(o.staff)}</div>
       ${button('status','View order status' + icon('M9 5l7 7-7 7'),'ba-link')}</div>` : '';
     paint(`<section class="ba-home">
-      <div class="ba-home-intro">${header(data.shop, false)}
-        <p class="ba-sub">${esc(dateText(Portal.day()))}</p></div>
+      <div class="ba-home-intro">
+        <div>${header(data.shop, false)}<p class="ba-sub">${esc(dateText(Portal.day()))}</p></div>
+        ${typeof Portal.changeStore === 'function' ? button('change-store','Change store','ba-link ba-change-store') : ''}
+      </div>
       ${warn(message)}
       ${closed() ? '<p class="ba-sub">New orders are closed for today. The morning shift can review and submit your draft.</p>' :
         stored?.draftVersion ? '<p class="ba-sub">Your shift has a draft ready. Check quantities and submit when ready.</p>' : ''}
@@ -919,7 +921,7 @@
   }
   function signerFields() {
     return '<section class="ba-card ba-pad ba-signer" aria-labelledby="signTitle">'+
-      '<h2 id="signTitle">'+(prior() ? 'Sign your changes' : 'Sign your order')+'</h2>'+
+      '<h2 id="signTitle">'+(prior() ? 'Sign changes for ' : 'Sign order for ')+esc(data.shop)+'</h2>'+
       '<div class="ba-sign-names">'+
         '<label>First name<input id="firstName" type="text" maxlength="50" required autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="next"></label>'+
         '<label>Last name<input id="lastName" type="text" maxlength="50" required autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"></label>'+
@@ -1271,7 +1273,22 @@
     page = 0;
     browse();
   }
-  el.addEventListener('input', e => {
+  // A shared device can mount another store in the same page. Detach this
+  // store's handlers and clock before giving the screen back to the picker.
+  const listeners = [];
+  function listen(target, event, handler, capture = false) {
+    target.addEventListener(event, handler, capture);
+    listeners.push(() => target.removeEventListener(event, handler, capture));
+  }
+  function changeStore() {
+    if (view !== 'home' || draft || pending || syncing || typeof Portal.changeStore !== 'function') return;
+    for (const remove of listeners) remove();
+    clearTimeout(draftTimer);
+    if (clockTimer != null) clearInterval(clockTimer);
+    delete Portal.flushBeforeLeave;
+    Portal.changeStore();
+  }
+  listen(el,'input', e => {
     const t = e.target;
     if (t.id === 'firstName' || t.id === 'lastName') {
       t.removeAttribute('aria-invalid');
@@ -1291,10 +1308,10 @@
       if (topics.length && search && !invalidQty()) browse();
     }
   });
-  el.addEventListener('focusin',e => {
+  listen(el,'focusin',e => {
     if (e.target.matches('input[type=number]')) e.target.select();
   });
-  el.addEventListener('keydown',e => {
+  listen(el,'keydown',e => {
     const t=e.target;
     if (e.key==='Enter' && (t.id==='firstName' || t.id==='lastName')) {
       e.preventDefault();
@@ -1306,7 +1323,7 @@
       if (e.target.validity.valid) e.target.blur();
     }
   });
-  el.addEventListener('change', e => {
+  listen(el,'change', e => {
     const t = e.target;
     if (t.id === 'lateConfirmed') {
       el.querySelector('#formError').textContent = t.checked ? validation(false) : '';
@@ -1328,13 +1345,14 @@
     }
     if (t.dataset.filter) { if (invalidQty()) return invalidQty().focus(); const field=t.dataset.filter; filter(field,t.value); el.querySelector('[data-filter="'+field+'"]')?.focus({preventScroll:true}); return; }
   });
-  el.addEventListener('toggle', e => {
+  listen(el,'toggle', e => {
     if(e.target.matches?.('.ba-notes-field')) notesOpen = e.target.open;
   }, true);
-  el.addEventListener('click', e => {
+  listen(el,'click', e => {
     const b = e.target.closest('[data-op]');
     if (!b || busy) return;
     const op = b.dataset.op;
+    if (op === 'change-store') return changeStore();
     if (op === 'reorder' || op === 'undo-reorder') return requestAgain(b.dataset.id,op === 'undo-reorder');
     if (op === 'new-plus' || op === 'new-minus') return adjustNewItem(b.dataset.id,op);
     if (op==='office-note') return invalidQty() ? invalidQty().focus() : officeNote(b.dataset.topic);
@@ -1420,11 +1438,11 @@
     if (draft && invalidQty()) return;
     run(draft ? refresh : () => open('home'));
   }
-  document.addEventListener('visibilitychange',()=>{
+  listen(document,'visibilitychange',()=>{
     if (document.hidden && !pending) backgroundSave();
     else checkClock();
   });
   Portal.flushBeforeLeave = () => pending ? Promise.resolve() : flushDraft();
-  if (typeof setInterval === 'function') setInterval(checkClock, 15000);
+  const clockTimer = typeof setInterval === 'function' ? setInterval(checkClock, 15000) : null;
   run(open);
 })();

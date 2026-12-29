@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<title>Lake Otis pilot</title>
+<title>Retail orders</title>
 <style>
 /* BASE_STYLE */
 .pilot-top{background:#fff;border-bottom:1px solid #e0e6df}
@@ -15,6 +15,23 @@
 .pilot-tag{font-size:11px;font-weight:650;color:#855022;background:#fff3dc;line-height:1;padding:7px 10px;border-radius:18px;margin-left:auto}
 .opening{max-width:520px;margin:55px auto;text-align:center;padding:20px;color:#54655d}
 .opening button{margin-top:14px;color:#145445}
+.stores{max-width:472px;margin:clamp(12px,6vh,64px) auto 0;color:#172b25}
+.stores h1{font-size:clamp(27px,7vw,34px);letter-spacing:-.04em;margin-bottom:6px}
+.stores h1:focus{outline:none}
+.stores p{font-size:15px;line-height:1.4;color:#56675e;margin-bottom:22px}
+.store-list{display:grid;gap:10px}
+.store-list button{display:flex;align-items:center;text-align:left;gap:14px;padding:12px 18px 12px 13px;min-height:66px;min-width:0;overflow-wrap:anywhere;border:1px solid #dce4df;border-radius:18px;box-shadow:0 2px 4px #17372805;background:white;font-size:18px;letter-spacing:-.02em;touch-action:manipulation;transition:background-color .15s,transform .16s,border-color .15s}
+.store-list svg{flex:none;width:40px;height:40px;background:#e9f3ed;color:#155746;border-radius:13px;padding:9px}
+.store-list button::after{content:"";width:8px;height:8px;border:solid #547268;border-width:2px 2px 0 0;transform:rotate(45deg);margin-left:auto;flex:none}
+@media(hover:hover){.store-list button:enabled:hover{background:#f5fbf7;border-color:#7eab95}}
+.store-list button:enabled:active{transform:scale(.985);background:#e9f3ed}
+.store-list button[aria-busy=true]{opacity:1;border-color:#155746;background:#f1faf5}
+.store-list button[aria-busy=true]::after{width:16px;height:16px;border:2px solid #b4cdc2;border-top-color:#155746;border-radius:50%;animation:store-wait .7s linear infinite}
+@keyframes store-wait{to{transform:rotate(405deg)}}
+.stores .store-message{margin:14px 0 0;font-size:14px}
+.stores .store-message[data-error]{color:#a62623}
+@media(max-height:670px){.stores{margin-top:5px}.stores p{margin-bottom:15px}.store-list{gap:8px}.store-list button{min-height:56px;padding-block:8px}}
+@media(prefers-reduced-motion:reduce){.store-list button{transition:none}.store-list button[aria-busy=true]::after{animation:none}}
 #app .ba{--ba-sticky-top:0px}
 @media(max-width:380px){.pilot-inner{padding-inline:12px;min-height:52px;gap:9px}.pilot-inner img{max-width:39%}#role{font-size:14px;padding-left:9px}.pilot-tag{padding:6px 8px}}
 @media print{.pilot-top{display:none}}
@@ -23,12 +40,13 @@
 </head>
 <body>
 <header class="pilot-top"><div class="pilot-inner"><span class="pilot-wordmark">Caffé D’arte</span><span id="role"></span><span class="pilot-tag">Test only</span></div></header>
-<main id="app"><section class="opening" role="status"><p id="openingText">Opening Lake Otis…</p><button id="reopen" hidden>Try again</button></section></main>
+<main id="app"><section class="opening" role="status"><p id="openingText">Opening…</p><button id="reopen" hidden>Try again</button></section></main>
 <div id="notice" role="status" hidden></div>
 <script>
 (() => {
   'use strict';
   const role="__PILOT_VIEW__";
+  const shops=/* SHOP_NAMES */ [];
   const styles=/* ROLE_STYLES */ {};
   const apps={/* ROLE_APPS */};
   const officeRequests=/* OFFICE_REQUESTS */ [];
@@ -55,7 +73,7 @@
       return {getItem:k=>memory.get(k)??null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)};
     }
   }
-  function rpc(token,action='read',payload={}){
+  function rpc(token,shop,action='read',payload={}){
     return new Promise((resolve,reject)=>{
       const timeout=setTimeout(()=>reject(Error('No confirmation yet. Check your connection and retry.')),45000);
       const failed=()=>{clearTimeout(timeout);reject(Error('Could not connect. Please try again.'));};
@@ -67,29 +85,69 @@
       /* CALL_SERVER */
     });
   }
-  const retry=document.getElementById('reopen');
-  async function start(token) {
-    retry.hidden=true;
-    document.getElementById('openingText').textContent='Opening Lake Otis…';
-    let initial;
-    try {initial=await rpc(token);}
+  let drafts;
+  function showStores(focus=false) {
+    delete window.Portal;
+    notice.hidden=true;
+    el.innerHTML='<section class="stores" aria-labelledby="store-heading">'+
+      '<h1 id="store-heading" tabindex="-1">Select your store</h1>'+
+      '<p>Which store is this order for?</p><div class="store-list"></div>'+
+      '<p class="store-message" role="status"></p></section>';
+    const list=el.querySelector('.store-list');
+    for (const shop of shops) {
+      const button=document.createElement('button');
+      button.type='button';
+      button.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+
+        '<path d="M4 13v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M2 9l2-6h16l2 6M2 9a3.33 3.33 0 0 0 6.67 0A3.33 3.33 0 0 0 15.33 9 3.33 3.33 0 0 0 22 9M8.67 9l.66-6m6 6-.66-6M9 21v-6h6v6"/></svg>';
+      button.append(shop);
+      button.onclick=()=>start(shop,button);
+      list.append(button);
+    }
+    window.scrollTo(0,0);
+    if(focus)document.getElementById('store-heading').focus();
+  }
+  async function start(shop,button) {
+    const retry=document.getElementById('reopen');
+    const message=button?el.querySelector('.store-message'):document.getElementById('openingText');
+    if(button){
+      if(button.disabled)return;
+      el.querySelectorAll('.store-list button').forEach(b=>b.disabled=true);
+      button.setAttribute('aria-busy','true');
+    }else retry.hidden=true;
+    message.removeAttribute('data-error');
+    message.textContent='Opening '+(shop||label)+'…';
+    let initial,token;
+    try {
+      token=await key;
+      initial=await rpc(token,shop);
+      if(button && initial?.shop!==shop)throw Error('Could not confirm this store. Select your store again.');
+    }
     catch(error){
-      document.getElementById('openingText').textContent=error.message;
-      retry.hidden=error.status===403;
-      retry.onclick=()=>start(token);
+      message.textContent=error.message;
+      message.setAttribute('data-error','');
+      if(button){
+        button.removeAttribute('aria-busy');
+        el.querySelectorAll('.store-list button').forEach(b=>b.disabled=false);
+        button.focus({preventScroll:true});
+      }else{
+        retry.hidden=error.status===403;
+        retry.onclick=()=>start(shop);
+      }
       return;
     }
     const screen={
       el,toast,requireSignature:role==='barista',officeRequests,
+      changeStore:role==='barista'?()=>showStores(true):undefined,
       driverDrafts:role==='driver'?new Map():undefined,
       esc:v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])),
       id:()=>crypto.randomUUID(),day:()=>day.format(new Date()),time:iso=>iso?stamp.format(new Date(iso)):'—',
-      read:async()=>{if(!initial)return rpc(token);const next=initial;initial=null;return next;},
-      send:(op,payload)=>rpc(token,op,payload)
+      read:async()=>{if(!initial)return rpc(token,shop);const next=initial;initial=null;return next;},
+      send:(op,payload)=>rpc(token,shop,op,payload)
     };
     document.getElementById('pageStyle').textContent=styles[role];
     window.Portal=screen;
-    apps[role](screen,deviceDrafts());
+    if(!drafts)drafts=deviceDrafts();
+    apps[role](screen,drafts);
   }
   /* START_PAGE */
 })();

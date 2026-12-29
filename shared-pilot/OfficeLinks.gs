@@ -14,7 +14,7 @@ function doGet(e) {
   if(view==='admin') {
     try {adminIdentity_();}
     catch (_) {return HtmlService.createHtmlOutput('Use a company Google account to open Admin.');}
-    return HtmlService.createHtmlOutputFromFile('Admin').setTitle('Products | Lake Otis Admin')
+    return HtmlService.createHtmlOutputFromFile('Admin').setTitle('Products | Retail Admin')
       .addMetaTag('viewport','width=device-width, initial-scale=1, viewport-fit=cover');
   }
   if(view==='manager'){
@@ -26,15 +26,18 @@ function doGet(e) {
 }
 
 function managerOrders() {
-  return linkRun_(managerIdentity_,(storage,getCatalog)=>{
-    const state=storage.load();
-    const signatures=new Map();
-    for (const record of state.orderSignatures || []) {
-      if(!signatures.has(record.orderId)) signatures.set(record.orderId,[]);
-      const {firstName,lastName,signature,revision,at}=record;
-      signatures.get(record.orderId).push({firstName,lastName,signature,revision,at});
-    }
-    const orders=state.orders.map(order=>({...order,signatures:signatures.get(order.id)||[]}));
-    return {shop:'Lake Otis',shops:['Lake Otis'],staff:[],products:getCatalog().products,orders};
+  return linkRun_(managerIdentity_,(storeFor,getCatalog)=>{
+    const orders=linkOrders_(storeFor,managerSignedOrders_);
+    return {shops:PILOT_SHOPS_,staff:[],products:getCatalog().products,orders};
   });
+}
+
+function managerSignedOrders_(state) {
+  const signatures=new Map();
+  for (const record of state.orderSignatures || []) {
+    if(!signatures.has(record.orderId)) signatures.set(record.orderId,[]);
+    const {firstName,lastName,signature,revision,at}=record;
+    signatures.get(record.orderId).push({firstName,lastName,signature,revision,at});
+  }
+  return state.orders.map(order=>({...order,signatures:signatures.get(order.id)||[]}));
 }

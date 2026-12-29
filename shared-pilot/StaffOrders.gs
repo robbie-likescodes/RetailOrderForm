@@ -102,7 +102,7 @@ function staffOrders_(storage, getCatalog, role, action, payload, clock = () => 
   // in one verified snapshot so an interrupted save cannot split them.
   const staff = firstName + ' ' + lastName;
   let staged;
-  const result = pilotProcess_({load:()=>state,save:value=>{staged=value;}},
+  const result = pilotProcess_({shop:storage.shop,load:()=>state,save:value=>{staged=value;}},
     () => ({...products(),staff:[staff]}),role,action,{...orderFields,staff},link,clock);
   const receipt = staged && staged.receipts.find(r => r.request === requestId);
   pilotRequire_(receipt, 'Submission was not confirmed. Retry.', 503);

@@ -33,13 +33,16 @@ function node() {
     focus(){this.focused=true},setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]},
     setCustomValidity(s){this.invalid=s},
     addEventListener(type,handler){if(!handlers.has(type)) handlers.set(type,[]); handlers.get(type).push(handler)},
+    removeEventListener(type,handler){handlers.set(type,(handlers.get(type)||[]).filter(h=>h!==handler))},
+    listenerCount(){return [...handlers.values()].flat().length},
     async emit(type,target){for(const handler of handlers.get(type)||[])await handler({target,preventDefault(){}})},
     closest(){return null},getBoundingClientRect(){return {top:0,bottom:0,height:0}},
     scrollIntoView(){},matches(){return false}};
 }
 async function fixture({orders=[],staff=[person],products=catalog,send,officeRequests,server={},timers,requireSignature=false,
+  changeStore,storage=new Map(),
   clock=()=> '2026-12-28T15:00:00Z'}={}) {
-  const container=node(), parts=new Map(), storage=new Map(), calls=[], messages=[];
+  const container=node(), parts=new Map(), calls=[], messages=[];
   if (requireSignature) {
     let html='';
     Object.defineProperty(container,'innerHTML',{get:()=>html,set:v=>{
@@ -47,7 +50,7 @@ async function fixture({orders=[],staff=[person],products=catalog,send,officeReq
       for (const id of ['firstName','lastName','signature','clearSignature','signHint']) parts.delete('#'+id);
     }});
   }
-  const doc={activeElement:null,createElement:()=>node(),addEventListener(){}};
+  const doc={...node(),activeElement:null,createElement:()=>node()};
   container.querySelector = k => {
     if (k === 'input[type=number]:invalid') return null;
     if (!parts.has(k)) {
@@ -71,7 +74,7 @@ async function fixture({orders=[],staff=[person],products=catalog,send,officeReq
     scrollTo(x,y){ctx.scrollY=typeof x==='object'?x.top:y},
     requestAnimationFrame(fn){fn();return 1},cancelAnimationFrame(){},
     matchMedia:()=>({matches:true}),setTimeout,clearTimeout,...timers,
-    Portal:{el:container,officeRequests,requireSignature,esc:escape,time:()=> 'Dec 28, 9:00 AM',day:()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Anchorage'}).format(new Date(clock())),
+    Portal:{el:container,changeStore,officeRequests,requireSignature,esc:escape,time:()=> 'Dec 28, 9:00 AM',day:()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Anchorage'}).format(new Date(clock())),
       id:randomUUID,
       read: async()=>JSON.parse(JSON.stringify(data)),
       send:async(a,p)=>{calls.push(JSON.parse(JSON.stringify({a,p})));if(send)return send(a,p,calls);return makeOrder()},
@@ -102,12 +105,13 @@ async function fixture({orders=[],staff=[person],products=catalog,send,officeReq
   function listed() {
     return Array.from(parts.get('#list').innerHTML.matchAll(/data-product="([^"]+)"/g),m=>m[1]);
   }
-  return {ui:ctx.ui,container,parts,storage,calls,messages,article,field,click,listed,
+  return {ui:ctx.ui,container,doc,parts,storage,calls,messages,article,field,click,listed,
     scroll:y=>ctx.scrollTo(0,y),position:()=>ctx.scrollY,setData:d=>data={...data,...d}};
 
 }
 test('barista landing, empty correction and signed-in new order have simple navigation',async()=>{
   const {ui,container}=await fixture();
+  assert.doesNotMatch(container.innerHTML,/Change store/);
   assert.match(container.innerHTML,/New order/);
   assert.match(container.innerHTML,/Edit last order/);
   await ui.open('correct');assert.match(container.innerHTML,/No order to correct/);
@@ -925,6 +929,49 @@ async function reviewWithSignature(options={},mode='new') {
   assert.match(f.container.innerHTML,/canvas id="signature"/);
   return f;
 }
+test('changing stores from Home detaches the old page and preserves only that store’s draft',async()=>{
+  let switches=0,cleared=false;
+  const storage = new Map();
+  const options = {storage,requireSignature:true,changeStore:()=>switches++};
+  const f=await fixture({...options,server:{shop:'Camelot'},timers:{
+    setInterval:()=>17, clearInterval:id=>{assert.equal(id,17);cleared=true}
+  }});
+  assert.match(f.container.innerHTML,/Camelot[\s\S]*Change store/);
+  await f.click('new');
+  assert.doesNotMatch(f.container.innerHTML,/Change store/);
+  f.ui.change(f.article('7'),3,true);
+  await f.click('review');
+  assert.match(f.container.innerHTML,/Sign order for Camelot/);
+  assert.doesNotMatch(f.container.innerHTML,/Change store/);
+  await sign(f);
+  await f.click('change-store');
+  assert.equal(switches,0);
+  await f.click('home');
+  assert.match(f.container.innerHTML,/Resume draft/);
+  await f.click('change-store');
+  assert.equal(f.container.listenerCount(),0);
+  assert.equal(f.doc.listenerCount(),0);
+  assert.equal(cleared,true);
+  await f.click('change-store');
+  assert.equal(switches,1);
+  assert.doesNotMatch([...storage.values()].join(''),/Zoë|Neill|signature/);
+  const other=await fixture({...options,server:{shop:'Huffman'}});
+  assert.doesNotMatch(other.container.innerHTML,/Resume draft|Camelot/);
+  await other.click('new');
+  other.ui.change(other.article('7'),4,true);
+  await other.click('home');
+  await other.click('change-store');
+  const returned=await fixture({...options,server:{shop:'Camelot'}});
+  await returned.click('new');
+  assert.equal(returned.ui.state().draft.qty['7'],3);
+  await returned.click('review');
+  assert.match(returned.ui.validation(),/first name/);
+});
+test('the store is visible when signing corrections and cannot be switched from review',async()=>{
+  const f=await reviewWithSignature({orders:[makeOrder({shop:'Muldoon'})],server:{shop:'Muldoon'},changeStore(){}},'correct');
+  assert.match(f.container.innerHTML,/Sign changes for Muldoon/);
+  assert.doesNotMatch(f.container.innerHTML,/Change store/);
+});
 test('no-login ordering asks for first and last name and a real stroke only on final review',async()=>{
   const f=await reviewWithSignature();
   await f.click('submit');assert.match(f.parts.get('#formError').textContent,/first name/);

@@ -73,8 +73,14 @@ html:has(.ba) { background: #f5f6f4; -webkit-text-size-adjust: 100%; }
 .ba .ba-home { display: grid; gap: 12px; width: 100%; max-width: 510px; margin: clamp(14px, 5vh, 55px) auto; }
 .ba .ba-home h1 { font-size: clamp(36px,10vw,46px); letter-spacing: -.055em; }
 .ba .ba-home .ba-sub { font-size: 15px; }
-.ba .ba-home .ba-home-intro { margin: 0 0 14px; gap: 2px; }
-.ba .ba-home-intro { display: grid; }
+.ba .ba-home-intro {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 6px 10px; margin: 0 0 14px;
+}
+.ba .ba-home-intro .ba-change-store {
+  background: var(--ba-faint); border-radius: 24px; padding-inline: 14px; min-height: 44px;
+}
+.ba .ba-home-intro .ba-change-store:hover { border-color: var(--ba-accent); }
 .ba .ba-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 3px; }
 .ba .ba-header .ba-label { margin-bottom: 4px; }
 .ba .ba-header .ba-link { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
