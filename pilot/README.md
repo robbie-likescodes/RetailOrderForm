@@ -4,7 +4,7 @@ Use fictional orders on a single computer. The three role pages use a private lo
 
 ## Run
 
-1. From the repository root, run `python3 pilot/server.py` with Python 3.10 or newer and SQLite support. No extra packages are needed to run the app.
+1. From the repository root, run `python3 pilot/server.py` with Python 3.10 or newer and SQLite support. The delivery cutoff uses the America/Anchorage time zone. If the computer lacks a system time zone database, install the Python package `tzdata`.
 2. Open all three links printed in the terminal in separate tabs on that computer. Each link grants access to one role for this run. Keep the full links private. Directly opening the HTML files leaves the pilot offline.
 3. Stop with Ctrl+C. A restart generates fresh links. Orders persist in `pilot/pilot.sqlite`. Drafts and pending requests may remain in the browser. For a clean rehearsal use a fresh browser profile and run `python3 pilot/server.py --port 4319 --db pilot/second.sqlite`.
 

@@ -79,7 +79,12 @@
   const itemCount = n => n + (n === 1 ? ' item' : ' items');
   const dateShort = d => d ? new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', {
     timeZone:'UTC', weekday:'short', month:'short', day:'numeric'
-  }) : 'Choose date';
+  }) : '';
+  const deliveryTitle = 'Same day delivery';
+  const deadline = 'Orders must be in by 7 AM.';
+  // Only a display hint. The server checks its own local time on each new order.
+  const shopHour = new Intl.DateTimeFormat('en-GB',{timeZone:'America/Anchorage',hour:'2-digit',hourCycle:'h23'});
+  const closed = () => Number(shopHour.format(new Date())) >= 9;
   function home(message = '') {
     view = 'home';
     draft = null;
@@ -93,8 +98,8 @@
         <span class="ba-arrow" aria-hidden="true"></span></button>`;
     const draftCount = stored && Object.values(stored.qty).filter(n=>n>0).length;
     const create = action('new', stored ? 'Resume draft' : 'New order', stored ?
-      dateShort(stored.date) + ' · ' + itemCount(draftCount) + ' · Unsent' :
-      'Choose products and quantities', 'M12 5v14 M5 12h14', !existing || !!stored, 'newOrder');
+      itemCount(draftCount) + ' · Unsent' :
+      deliveryTitle+' · Due by 7 AM', 'M12 5v14 M5 12h14', !existing || !!stored, 'newOrder');
     const correct = o?.completedAt ? '' : action('correct', previous ? 'Resume corrections' : 'Edit last order',
       previous ? 'Review unsent changes' : o ? 'Change quantities or add items' : 'Available after your first order',
       'M14 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6 M10 14l1-4 7-7 3 3-7 7z', existing && !stored,'correctOrder');
@@ -106,6 +111,7 @@
       <div class="ba-home-intro">${header(data.shop, false)}
         <p class="ba-sub">${esc(dateText(Portal.day()))}</p></div>
       ${warn(message)}
+      ${closed() ? '<p class="ba-sub">New orders are closed for today. You can still prepare a draft.</p>' : ''}
       ${existing && !stored ? correct + create : create + correct}
       ${stored ? button('discard','Start fresh instead','ba-link') : ''}
       ${summary}
@@ -126,7 +132,7 @@
       'Seen by driver' + (ack ? ' · ' + time(ack.at) : '') : 'Waiting for driver acknowledgment');
     return `<div class="ba-card ba-pad ba-order-card">
       <div class="ba-order-heading">${status(o)}<small>Revision ${o.revision}</small></div>
-      <div><b>${esc(dateText(o.date))}</b><small>Requested delivery day</small></div>
+      <div><b>${esc(dateText(o.date))}</b><small>Delivery</small></div>
       <div><small>${esc(o.staff)} · Sent ${esc(time(o.createdAt))}</small><div class="ba-order-id">${esc(o.id)}</div></div>
       ${o.notes ? `<p class="ba-notes">${esc(o.notes)}</p>` : ''}
       ${seen ? `<p class="ba-delta">${esc(seen)}</p>` : ''}
@@ -187,6 +193,8 @@
     if (order?.completedAt) return saved(order);
     const resume = !fresh && get(order ? 'revision.' + order.id : 'draft');
     draft = resume || { staff: '', date: order?.date || Portal.day(), notes: '', order, qty: {}, saved: {} };
+    // Legacy drafts could contain a selected future date. Keep their products.
+    if (resume) draft.date = order?.date || Portal.day();
     if (!resume && order) for (const l of order.lines) {
       draft.qty[l.id] = l.qty;
       draft.saved[l.id] = products.get(l.id) || l;
@@ -236,15 +244,14 @@
     const staff = data.staff.map(s => `<option ${draft.staff === s ? 'selected' : ''} value="${esc(s)}">${esc(s)}</option>`).join('');
     const identity = data.staff.length === 1;
     const person = icon('M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1');
-    const calendar = icon('M4 8h16M7 3v4M17 3v4M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M8 12h2M14 12h2M8 16h2');
     return `<section class="ba-form" aria-label="Order details">
       <div class="ba-fields">
         <div class="ba-field ${identity ? 'ba-fixed' : ''}">${person}<span><small>${prior() ? 'Corrected by' : 'Placed by'}</small><span id="staffName">${esc(draft.staff || 'Select staff')}</span></span>
           ${identity ? '' : `<select id="staff" required aria-label="${prior() ? 'Corrected by' : 'Placed by'}"><option value="">Select staff</option>${staff}</select>`}
         </div>
-        <div class="ba-field ${prior() ? 'ba-fixed' : ''}">${calendar}<span><small>Delivery day</small><span id="dayName">${esc(dateShort(draft.date))}</span></span>
-          ${prior() ? '' : `<input type="date" required id="orderDate" aria-label="Requested day" value="${esc(draft.date)}">`}
-        </div>
+        <div class="ba-field ba-fixed ba-delivery"><span>${prior() ?
+          '<small>Original delivery</small>'+esc(dateShort(prior().date)) :
+          deliveryTitle+'<small>'+deadline+'</small>'}</span></div>
       </div>
       ${prior() ? `<details class="ba-previous"><summary><span>${status(prior())} · Revision ${prior().revision}</span></summary>${orderInfo(prior())}</details>` :
         `<details class="ba-notes-field" ${notesOpen ? 'open' : ''}><summary><span id="noteLabel">${draft.notes ? 'Order notes' : 'Add notes (optional)'}</span></summary>
@@ -622,29 +629,35 @@
     el.querySelector('#formError').textContent = '';
     count();
   }
-  function dock() {
+  function dock(keepDraft = false) {
     const review = view === 'review';
     const text = review ? (prior() ? 'Save correction' : 'Submit order') : (prior() ? 'Preview changes' : 'Review order');
     return `<div class="ba-dock${review && prior()?.departedAt ? ' ba-after-warning' : ''}"><div class="ba-error" role="alert" id="formError"></div>
       <div class="ba-row"><div id="count" class="ba-count" aria-live="polite"></div>
-        ${button(review ? 'submit' : 'review', text,'ba-primary', review ? 'submitBtn' : 'reviewBtn')}
+        ${keepDraft ? button('home','Keep draft','ba-primary') :
+          button(review ? 'submit' : 'review', text,'ba-primary', review ? 'submitBtn' : 'reviewBtn')}
       </div></div>`;
   }
   function review() {
     view = 'review';
+    if (!prior()) draft.date=Portal.day();
+    const keepDraft=!prior() && closed();
     const list = (prior() ? changed() : ids()).map(product);
     paint(`${header(prior() ? 'Preview changes' : 'Review order')}
       ${prior()?.departedAt ? '<div class="ba-notice ba-warn">Driver left at '+esc(time(prior().departedAt))+'.</div>' : ''}
       <div class="ba-card ba-pad ba-review-meta">
         <div class="ba-row"><div><b>${esc(draft.staff)}</b><small>${esc(dateText(draft.date))}</small></div>
         ${button('back','Edit items','ba-link','editBtn')}</div>
+        ${prior() ? '' : '<div class="ba-sub ba-delivery-summary"><b>'+deliveryTitle+'</b> <span>'+deadline+'</span></div>'}
+        ${keepDraft ? '<p class="ba-notice">Ordering is closed for today. '+
+          (Portal.temporary ? 'This practice draft lasts until you reload.' : 'Review this draft again in the morning.')+'</p>' : ''}
         ${draft.notes ? `<p class="ba-notice">${esc(draft.notes)}</p>` : ''}
       </div>
       <div class="ba-review-overview"><h2>${prior() ? 'Changed products' : 'Items in your order'}</h2>
       ${prior() ? '<p class="ba-sub">Only changes will be sent to the driver.</p>' : ''}</div>
       <div class="ba-list" id="reviewLines">${rows(list)}</div>
       ${prior()?.departedAt ? '<label class="ba-confirm-late ba-notice ba-warn"><input type="checkbox" id="lateConfirmed"><span>I understand the driver has left and my additions may miss this delivery.</span></label>' : ''}
-      ${dock()}`);
+      ${dock(keepDraft)}`);
     count();
   }
   const invalidQty = () => el.querySelector('input[type=number]:invalid');
@@ -654,7 +667,6 @@
       return 'Check the marked quantity.';
     }
     if (!data.staff.includes(draft.staff)) { el.querySelector('#staff')?.focus(); return 'Select a staff member.'; }
-    if (!draft.date) { el.querySelector('#orderDate')?.focus(); return 'Choose the requested day.'; }
     if (stale.size) return 'Resolve changed products under In order.';
     const size = ids().filter(id => qty(id)).length;
     if (!size && !prior()) return 'Select at least one product.';
@@ -719,6 +731,11 @@
       }
       if ((prior() ? changed() : ids()).some(id => qty(id) >= 100)
         && !await confirmAction('Check large quantities','At least one quantity is 100 or more. Make sure that is the total you intend to order.','Send order')) return;
+      if (!prior() && (draft.date!==Portal.day() || closed())) {
+        review();
+        if (!closed()) Portal.toast('The day changed. Review today’s order before submitting.');
+        return;
+      }
       const payload = {
         requestId: Portal.id(), staff: draft.staff,
         items: (prior() ? changed() : ids()).map(id => ({id, qty: qty(id)})),
@@ -829,11 +846,9 @@
       el.querySelector('#formError').textContent = t.checked ? validation() : '';
       return;
     }
-    if (t.id === 'staff' || t.id === 'orderDate') {
-      if (t.id === 'staff') draft.staff = t.value;
-      else draft.date = t.value;
+    if (t.id === 'staff') {
+      draft.staff = t.value;
       el.querySelector('#staffName').textContent = draft.staff || 'Select staff';
-      el.querySelector('#dayName').textContent = dateShort(draft.date);
       saveDraft();
       el.querySelector('#formError').textContent = '';
       return;
@@ -851,10 +866,6 @@
     if(e.target.matches?.('.ba-notes-field')) notesOpen = e.target.open;
   }, true);
   el.addEventListener('click', e => {
-    if (e.target.id === 'orderDate') {
-      try { e.target.showPicker?.(); } catch { /* Keep native date input in embedded frames. */ }
-      return;
-    }
     const b = e.target.closest('[data-op]');
     if (!b || busy) return;
     const op = b.dataset.op;

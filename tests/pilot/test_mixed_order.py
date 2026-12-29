@@ -4,12 +4,16 @@ import sys
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timezone
 from http.client import HTTPConnection
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'pilot'))
 from server import make_server
+
+MORNING = datetime(2026, 12, 28, 15, 30, tzinfo=timezone.utc)
 
 ITEMS = {
     '18': ('Red Lotus', 'Lotus', 2),
@@ -25,6 +29,9 @@ class MixedOrder(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        clock = patch('orders.now', return_value=MORNING)
+        self.clock = clock.start()
+        self.addCleanup(clock.stop)
         self.server = make_server(0, Path(tmp.name) / 'mixed.sqlite')
         self.addCleanup(self.server.server_close)
         thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -51,10 +58,14 @@ class MixedOrder(unittest.TestCase):
             conn.close()
 
     def test_replay_pick_correct_deliver(self):
-        order = dict(requestId=str(uuid4()), staff='Test Barista', date='2026-12-28',
+        order = dict(requestId=str(uuid4()), staff='Test Barista',
                      items=[{'id': key, 'qty': qty} for key, (_, _, qty) in ITEMS.items()])
         receipt = self.api('barista', 'create', **order)
+        self.assertEqual(receipt['date'], '2026-12-28')
         order_id = receipt['id']
+        self.clock.return_value = MORNING.replace(hour=18, minute=0)
+        blocked = self.api('barista', 'create', status=400, **dict(order, requestId=str(uuid4())))
+        self.assertIn('7 AM Anchorage time', blocked['error'])
         self.assertEqual(receipt, self.api('barista', 'create', **order))
         driver, = self.api('driver')['orders']
         self.assertEqual(driver['id'], order_id)

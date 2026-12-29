@@ -59,7 +59,6 @@ html:has(.ba) { background: #f5f6f4; -webkit-text-size-adjust: 100%; }
   background-size: 6px 6px; background-repeat: no-repeat;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.ba input[type=date] { appearance: auto; min-width: 0; width: 100%; padding-inline: 10px; }
 .ba textarea { resize: vertical; min-height: 76px; }
 .ba [disabled]:not(button) { opacity: 1; color: var(--ba-secondary); background-color: #f6f8f5; }
 .ba .ba-row { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
@@ -87,7 +86,7 @@ html:has(.ba) { background: #f5f6f4; -webkit-text-size-adjust: 100%; }
 .ba .ba-action .ba-arrow { transition: transform .22s ease; }
 @media (hover:hover) { .ba .ba-action:hover .ba-arrow { transform: translateX(3px) rotate(45deg); } }
 .ba .ba-action b { font-size: clamp(18px, 5vw, 21px); letter-spacing: -.025em; display: block; line-height: 1.2; margin-bottom: 4px; }
-.ba .ba-action small { font-weight: 450; }
+.ba .ba-action small { font-weight: 450; text-wrap: balance; }
 .ba .ba-primary small { color: #e1f0e8; }
 .ba .ba-action svg { width: 44px; height: 44px; padding: 10px; border-radius: 14px; background: var(--ba-faint); color: var(--ba-accent); }
 .ba .ba-primary svg { background: #ffffff22; color: #fff; }
@@ -107,14 +106,13 @@ html:has(.ba) { background: #f5f6f4; -webkit-text-size-adjust: 100%; }
 .ba .ba-home-summary button svg { width: 16px; height: 16px; }
 .ba .edit-screen { gap: 10px; }
 .ba .ba-form { background: white; border: 1px solid var(--ba-line); border-radius: 16px; }
-.ba .ba-fields { display: grid; grid-template-columns: 1fr 1fr; }
+.ba .ba-fields { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.23fr); }
 .ba .ba-field { display: flex; align-items: center; position: relative; gap: 8px; padding: 10px 13px; min-height: 50px; color: var(--ba-accent); font-size: 14px; font-weight: 600; line-height: 1.25; border-radius: 14px; }
 .ba .ba-field + .ba-field::before { content: ''; position: absolute; top: 25%; bottom: 25%; left: 0; border-left: 1px solid var(--ba-line); }
 .ba .ba-field.ba-fixed { color: var(--ba-ink); }
 .ba .ba-field:not(.ba-fixed)::after { content: ''; width: 6px; height: 6px; border-right: 1.5px solid; border-bottom: 1.5px solid; transform: translateY(-2px) rotate(45deg); margin-left: auto; flex: none; }
 .ba .ba-field svg { width: 18px; color: var(--ba-secondary); }
-.ba .ba-field input, .ba .ba-field select { position: absolute; inset: 0; cursor: pointer; width: 100%; height: 100%; opacity: 0; }
-.ba .ba-field input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.ba .ba-field select { position: absolute; inset: 0; cursor: pointer; width: 100%; height: 100%; opacity: 0; }
 .ba .ba-field:focus-within, .ba .ba-search:focus-within { outline: 2px solid var(--ba-accent); outline-offset: 1px; }
 .ba .ba-form details { margin-inline: 13px; border-top: 1px solid var(--ba-line); }
 .ba .ba-form details[open] { padding-bottom: 12px; }
@@ -234,6 +232,7 @@ body:has(.ba-sheet[open]), body:has(.ba-dialog[open]) { overflow: hidden; }
 .ba .ba-receipt { display: grid; gap: 8px; padding: 8px 0 2px; }
 .ba .ba-check { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: #e5f2e7; color: #175744; font-size: 25px; margin-bottom: 4px; animation: ba-check 320ms cubic-bezier(.2,.9,.3,1.2) both; }
 .ba .ba-review-meta { display: grid; gap: 8px; }
+.ba .ba-review-meta .ba-delivery-summary { display: flex; flex-wrap: wrap; gap: 1px 6px; }
 .ba .ba-review-meta .ba-row { flex-wrap: wrap; }
 .ba .ba-review-overview { display: grid; gap: 6px; padding-top: 2px; }
 .ba .ba-confirm-late { display: flex; align-items: flex-start; gap: 12px; padding: 15px; min-height: 64px; cursor: pointer; font-weight: 620; }
@@ -314,6 +313,7 @@ body:has(.ba-dock) #notice { bottom: max(94px, calc(env(safe-area-inset-bottom) 
 
 /* Keep fixed controls optically separated from a scrolling product list. */
 .ba .ba-field small { font-size: 11px; line-height: 1.25; font-weight: 500; margin-bottom: 2px; }
+.ba .ba-delivery small { margin: 3px 0 0; text-wrap: balance; }
 .ba .ba-field { padding-block: 8px; }
 .ba .ba-dock:not(.ba-after-warning)::before { content: ''; position: absolute; pointer-events: none; z-index: -1; inset: calc(100% + 1px) -1px auto; height: max(9px,env(safe-area-inset-bottom)); background: #f5f6f4; }
 .ba .ba-reveal { animation: ba-appear 155ms cubic-bezier(.15,.75,.25,1); }

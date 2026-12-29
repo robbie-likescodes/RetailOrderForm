@@ -111,7 +111,7 @@ function pilotSignature_(value) {
   return JSON.stringify(value);
 }
 
-function pilotProcess_(storage, getCatalog, role, action, p, identity) {
+function pilotProcess_(storage, getCatalog, role, action, p, identity, clock = () => new Date()) {
   const roles = {barista: ['create','correct'], driver: ['ack','pick','depart','deliver','finish'], manager: []};
   pilotRequire_(typeof role === 'string' && Object.prototype.hasOwnProperty.call(roles,role) &&
     (action === 'read' || roles[role].includes(action)), 'Invalid test role or action.', 403);
@@ -138,10 +138,33 @@ function pilotProcess_(storage, getCatalog, role, action, p, identity) {
   const index = creating ? -1 : orders.findIndex(o => o.id === p.orderId);
   pilotRequire_(creating || index >= 0, 'Order unavailable.', 404);
   pilotRequire_(action !== 'correct' || index === 0, 'A newer order exists. Reopen corrections.');
+  // Only a fresh order needs the cutoff check. A retry above can recover an
+  // accepted order at any hour. Neither the clock nor the zone comes from p.
+  const now = clock();
+  if (creating) {
+    const timeZone = 'America/Anchorage';
+    let day, hour;
+    if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', hourCycle:'h23'
+      }).formatToParts(now);
+      const part = key => parts.find(p => p.type === key).value;
+      day = part('year') + '-' + part('month') + '-' + part('day');
+      hour = part('hour');
+    } else {
+      [day, hour] = Utilities.formatDate(now, timeZone, 'yyyy-MM-dd HH').split(' ');
+    }
+    // The 7 AM staff deadline includes a two-hour grace period.
+    pilotRequire_(Number(hour) < 9,
+      'Ordering is closed for today. Orders must be in by 7 AM Anchorage time.', 400);
+    pilotRequire_(!('date' in p) || p.date === day,
+      'Delivery is for today only. Review the order and try again.', 400);
+    p = {...p, date:day};
+  }
   const id = creating ? 'LO-TEST-' + Utilities.getUuid().slice(0,13).toUpperCase() : p.orderId;
   pilotRequire_(!creating || !orders.some(o => o.id === id), 'Test ID conflict. Retry.');
   const catalog = role === 'barista' ? getCatalog() : null;
-  const updated = pilotApply_(orders[index], action, p, catalog, new Date().toISOString(), id, identity ? identity.name : 'Owner rehearsal');
+  const updated = pilotApply_(orders[index], action, p, catalog, now.toISOString(), id, identity ? identity.name : 'Owner rehearsal');
   if (identity) updated.events[updated.events.length - 1].actor = identity.name;
   if (creating) orders.unshift(updated);
   else orders[index] = updated;

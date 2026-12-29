@@ -1,10 +1,12 @@
 """End-to-end mobile browser rehearsal with fictional orders only."""
 import sys, tempfile, threading, shutil,os
 from pathlib import Path
+from unittest.mock import patch
 from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parents[2]/'pilot'
 sys.path.insert(0,str(ROOT))
 from server import make_server
+from test_mixed_order import MORNING
 
 def test_static_pages(browser):
     with browser.new_context(service_workers='block') as ctx:
@@ -72,7 +74,7 @@ def test_role_links(browser, srv):
 
 
 def run(browser,late,db):
-    with make_server(0,db) as srv:
+    with patch('orders.now',return_value=MORNING), make_server(0,db) as srv:
         threading.Thread(target=srv.serve_forever,daemon=True).start()
         if not late:
             test_role_links(browser, srv)
@@ -82,6 +84,7 @@ def run(browser,late,db):
             base=f'http://127.0.0.1:{srv.server_port}/'
             ctx.route('**/*', lambda r: r.continue_() if r.request.url.startswith(base) else r.abort())
             page=ctx.new_page()
+            page.clock.set_fixed_time(MORNING)
             page.set_default_timeout(9000)
             page.on('pageerror',lambda e:errors.append(str(e)))
             page.goto(f'http://127.0.0.1:{srv.server_port}/{role}#'+srv.keys[role])

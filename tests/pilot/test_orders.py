@@ -1,6 +1,8 @@
 import json, unittest, tempfile, uuid, shutil, sys
+from datetime import datetime, timezone
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]/'pilot'
 sys.path.insert(0,str(ROOT))
 from orders import Store,Problem
@@ -15,6 +17,9 @@ class Scenarios(unittest.TestCase):
         self.file=Path(tmp.name)/'catalog.json'
         shutil.copy(ROOT/'catalog.json',self.file)
         self.db=Store(str(self.file.with_suffix('.sqlite')),self.file)
+        clock=patch('orders.now',return_value=datetime(2026,12,24,15,30,tzinfo=timezone.utc))
+        self.clock=clock.start()
+        self.addCleanup(clock.stop)
         self.initial=dict(requestId=rid(),staff='Test Barista',date='2026-12-24',items=[line()])
         self.o=self.db.write('barista','create',self.initial)
     def do(self,action,**kw):
@@ -28,6 +33,43 @@ class Scenarios(unittest.TestCase):
     def drop(self,qty=3):
         self.do('deliver',qty=qty,reason='Damaged' if qty<3 else '')
         self.do('finish')
+    def test_same_day_only(self):
+        payload=dict(requestId=rid(),staff='Test Barista',items=[line()])
+        for supplied in ['2026-12-23','2026-12-25','2026-12-24T00:00:00Z','',None,42]:
+            with self.subTest(date=supplied), self.assertRaisesRegex(Problem,'today only'):
+                self.db.write('barista','create',dict(payload,date=supplied))
+        order=self.db.write('barista','create',payload)
+        self.assertEqual(order['date'],'2026-12-24')
+        self.assertEqual(order['createdAt'],'2026-12-24T15:30:00.000Z')
+    def test_anchorage_cutoff_and_retries(self):
+        # AKST is UTC-9, AKDT is UTC-8. The store must not use the server's local zone.
+        for month,offset in [(12,9),(7,8)]:
+            with self.subTest(month=month):
+                def time_at(hour,minute=0,second=0,microsecond=0):
+                    self.clock.return_value=datetime(2026,month,24,hour+offset,minute,
+                                                     second,microsecond,tzinfo=timezone.utc)
+                def submit():
+                    return self.db.write('barista','create',
+                        dict(requestId=rid(),staff='Test Barista',items=[line()]))
+                time_at(0)
+                self.assertEqual(submit()['date'],f'2026-{month:02}-24')
+                time_at(7)
+                submit()
+                time_at(8,59,59,999000)
+                payload=dict(requestId=rid(),staff='Test Barista',items=[line()])
+                self.o=self.db.write('barista','create',payload)
+                time_at(9)
+                with self.assertRaises(Problem) as exc:
+                    submit()
+                self.assertEqual(str(exc.exception),
+                    'Ordering is closed for today. Orders must be in by 7 AM Anchorage time.')
+                self.assertEqual(self.db.write('barista','create',payload),self.o)
+                self.do('correct',items=[line(7)])
+                self.assertEqual(self.l['qty'],7)
+                # One second before local midnight, the UTC day has already advanced.
+                self.clock.return_value=datetime(2026,month,25,offset-1,59,59,tzinfo=timezone.utc)
+                with self.assertRaisesRegex(Problem,'Ordering is closed'):
+                    submit()
     def test_increase_before_departure(self):
         self.short()
         self.do('correct',items=[line(7)])

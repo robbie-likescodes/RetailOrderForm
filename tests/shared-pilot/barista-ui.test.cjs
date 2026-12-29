@@ -36,7 +36,8 @@ function node() {
     closest(){return null},getBoundingClientRect(){return {top:0,bottom:0,height:0}},
     scrollIntoView(){},matches(){return false}};
 }
-async function fixture({orders=[],staff=[person],products=catalog,send,officeRequests}={}) {
+async function fixture({orders=[],staff=[person],products=catalog,send,officeRequests,
+  clock=()=> '2026-12-28T15:00:00Z'}={}) {
   const container=node(), parts=new Map(), storage=new Map(), calls=[], messages=[];
   const doc={activeElement:null,createElement:()=>node(),addEventListener(){}};
   container.querySelector = k => {
@@ -49,11 +50,13 @@ async function fixture({orders=[],staff=[person],products=catalog,send,officeReq
   const localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
   const escape = v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let sequence=0;
-  const ctx=vm.createContext({document:doc,localStorage,Date,Intl,scrollY:0,
+  const ctx=vm.createContext({document:doc,localStorage,Intl,scrollY:0,
+    Date:class extends Date { constructor(...args) { super(...(args.length ? args : [clock()])); } },
     scrollTo(x,y){ctx.scrollY=typeof x==='object'?x.top:y},
     requestAnimationFrame(fn){fn();return 1},cancelAnimationFrame(){},
     matchMedia:()=>({matches:true}),setTimeout,clearTimeout,
-    Portal:{el:container,officeRequests,esc:escape,time:()=> 'Dec 28, 9:00 AM',day:()=> '2026-12-28',id:()=> 'unique-test-retry-'+(++sequence),
+    Portal:{el:container,officeRequests,esc:escape,time:()=> 'Dec 28, 9:00 AM',day:()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Anchorage'}).format(new Date(clock())),
+      id:()=> 'unique-test-retry-'+(++sequence),
       read: async()=>JSON.parse(JSON.stringify(data)),
       send:async(a,p)=>{calls.push(JSON.parse(JSON.stringify({a,p})));if(send)return send(a,p,calls);return makeOrder()},
       toast:s=>messages.push(s)},confirm:()=>true});
@@ -415,4 +418,56 @@ test('each approved product can be found and selected using its name',async()=>{
     assert.equal(f.ui.state().draft.qty[product.id],1);
     f.ui.change(f.article(product.id),0,true);
   }
+});
+
+test('new orders always show the same-day reminder and accept orders through the grace period',async()=>{
+  for (const clock of ['2026-12-28T15:59:59Z','2026-12-28T16:00:00Z','2026-07-01T16:59:59Z']) {
+    const f=await fixture({clock:()=>clock});
+    await f.ui.open('new');
+    assert.match(f.container.innerHTML,/Same day delivery/);
+    assert.match(f.container.innerHTML,/Orders must be in by 7 AM\./);
+    assert.doesNotMatch(f.container.innerHTML,/type="date"|orderDate|Requested day|9 AM|closed for today/);
+    f.ui.change(f.article('7'),2,true);
+    await f.click('review');
+    assert.match(f.container.innerHTML,/Submit order/);
+    assert.doesNotMatch(f.container.innerHTML,/9 AM|closed for today/);
+    await f.click('submit');
+    assert.equal(f.calls[0].p.date,clock.slice(0,10));
+  }
+});
+test('a review left open at close keeps the unsent draft and corrections still work',async()=>{
+  let now='2026-12-28T17:59:59Z';
+  const f=await fixture({orders:[makeOrder()],clock:()=>now});
+  await f.ui.open('new');
+  f.ui.change(f.article('7'),2,true);
+  await f.click('review');
+  now='2026-12-28T18:00:00Z';
+  await f.click('submit');
+  assert.equal(f.calls.length,0);
+  assert.match(f.container.innerHTML,/Keep draft/);
+  assert.doesNotMatch(f.container.innerHTML,/9 AM|Submit order/);
+  await f.click('home');
+  assert.match(f.container.innerHTML,/Resume draft/);
+  await f.ui.open('correct');
+  f.ui.change(f.article('7'),5,true);
+  await f.click('review');
+  await f.click('submit');
+  assert.equal(f.calls[0].a,'correct');
+  assert(!('date' in f.calls[0].p));
+});
+test('old picker dates and yesterday’s drafts cannot determine delivery',async()=>{
+  let now='2026-12-29T08:59:59Z';
+  const f=await fixture({clock:()=>now});
+  await f.ui.open('new');
+  f.ui.change(f.article('7'),2,true);
+  const [key]=[...f.storage.keys()].filter(k=>k.endsWith('.draft'));
+  f.storage.set(key,JSON.stringify({...JSON.parse(f.storage.get(key)),date:'2030-01-01'}));
+  await f.ui.open('home');await f.ui.open('new');
+  assert.equal(f.ui.state().draft.date,'2026-12-28');
+  assert.equal(f.ui.state().draft.qty['7'],2);
+  now='2026-12-29T09:00:00Z';
+  await f.click('review');
+  assert.equal(f.ui.state().draft.date,'2026-12-29');
+  await f.click('submit');
+  assert.equal(f.calls[0].p.date,'2026-12-29');
 });

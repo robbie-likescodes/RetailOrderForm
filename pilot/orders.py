@@ -2,10 +2,12 @@
 import json
 import secrets
 import sqlite3
-from datetime import datetime, timezone, date
+from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 SHOP = 'Lake Otis'
+ANCHORAGE = ZoneInfo('America/Anchorage')
 ACTIONS = {'barista': {'create','correct'}, 'driver': {'ack','pick','depart','deliver','finish'}, 'manager': set()}
 REASONS = {'Out of stock','Could not locate','Other','Unknown'}
 
@@ -27,7 +29,7 @@ def text(value, limit=500):
     return value.strip()
 
 def now():
-    return datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00','Z')
+    return datetime.now(timezone.utc)
 
 def approved(catalog,shop):
     valid={}
@@ -90,18 +92,20 @@ def change_request(order,p,products,initial,stamp):
     return changes
 
 def apply(order,action,p,catalog):
-    stamp=now()
+    instant=now()
+    stamp=instant.isoformat(timespec='milliseconds').replace('+00:00','Z')
     author='Test Driver'
     if action in ('create','correct'):
         author=text(p.get('staff'))
         check(author in catalog['staff'],'Choose an approved staff member.',403)
     if action=='create':
-        requested=text(p.get('date'))
-        try:
-            check(date.fromisoformat(requested).isoformat()==requested,'Choose a valid requested day.')
-        except ValueError:
-            raise Problem('Choose a valid requested day.')
-        order=dict(id='LO-'+secrets.token_hex(5).upper(),shop=SHOP,staff=author,date=requested,
+        # The delivery date, deadline and audit timestamp all use one server clock reading.
+        local=instant.astimezone(ANCHORAGE)
+        today=local.date().isoformat()
+        # The public deadline is 7 AM. Keep the two-hour grace period server-side.
+        check(local.hour < 9,'Ordering is closed for today. Orders must be in by 7 AM Anchorage time.')
+        check(p.get('date',today)==today,'Delivery is for today only. Review the order and try again.')
+        order=dict(id='LO-'+secrets.token_hex(5).upper(),shop=SHOP,staff=author,date=today,
                    notes=text(p.get('notes',''),2000),createdAt=stamp,revision=1,version=0,ackRevision=1,
                    departedAt=None,completedAt=None,lines=[],events=[])
     else:

@@ -1,6 +1,7 @@
 """Exercise both the Sheets dialog and shared web app with offline google.script.run."""
 import shutil
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -34,6 +35,7 @@ def rehearsal(browser, denied=False, shared=False):
     with browser.new_context(viewport={"width": 390, "height": 800}, service_workers="block",
                              timezone_id="America/Anchorage") as context:
         page = context.new_page()
+        page.clock.set_fixed_time(datetime(2026, 12, 28, 15, 30, tzinfo=timezone.utc))
         page.set_default_timeout(4800)
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -69,6 +71,8 @@ def rehearsal(browser, denied=False, shared=False):
 
         app = page.frame_locator("iframe")
         app.locator("#newOrder").click()
+        expect(app.locator('input[type="date"]')).to_have_count(0)
+        expect(app.get_by_text("Orders must be in by 7 AM.", exact=True)).to_be_visible()
         expect(app.locator("#staffName")).to_have_text("Test Barista")
         expect(app.locator("#staff")).to_have_count(0)
         app.locator("#productSearch").fill("Ice")

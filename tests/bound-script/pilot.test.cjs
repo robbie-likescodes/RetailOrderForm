@@ -10,6 +10,7 @@ const catalog = require('../../pilot/catalog.json');
 function fixture() {
   const props = new Map([['other.setting','preserve']]), logs = [];
   const flags = {owner:true, match:true, lock:true, fail:false, locked:false, copied:false};
+  flags.now = '2026-12-28T15:00:00Z';
   const store = {
     getKeys:()=>[...props.keys()], getProperties:()=>Object.fromEntries(props),
     getProperty:k=>props.get(k) ?? null, setProperty:(k,v)=>props.set(k,v),
@@ -40,6 +41,10 @@ function fixture() {
   };
   const blob = bytes=>({getBytes:()=>Buffer.from(bytes),getDataAsString:()=>Buffer.from(bytes).toString()});
   const ctx = vm.createContext({
+    Date:class extends Date {
+      constructor(...args) { super(...(args.length ? args : [flags.now])); }
+      static now() { return Date.parse(flags.now); }
+    },
     CONFIG:{ownerEmail:'a@example.test', spreadsheetId:'test', store:'Lake Otis',
       sheets:{categories:'Categories',products:'Products'}},
     SpreadsheetApp:{getActiveSpreadsheet:()=>book}, isOwner_:()=>flags.owner,
@@ -66,6 +71,37 @@ test('owner-only Google rehearsal verifies the full handoff and removes only its
   assert.match(logs[0],/Non-owner or unidentified: 0/);
   assert.deepEqual([...props],before);
   assert.equal(call('manager').data.orders.length,1);
+});
+test('the server assigns the Anchorage delivery date and rejects other dates, including stale drafts',()=>{
+  const {flags,call,create,props}=fixture();
+  flags.now='2026-12-29T08:59:59Z'; // Dec 28, 11:59:59 PM AKST.
+  assert.equal(call('barista','create',create).status,400);
+  flags.now='2026-12-29T09:00:00Z'; // Start of the next local day.
+  for(const date of ['2026-12-28','2026-12-30','not-a-date',null]){
+    const response=call('barista','create',{...create,date});
+    assert.equal(response.status,400);
+    assert.match(response.error,/today only/);
+  }
+  assert.equal(props.size,1);
+  const {date,...withoutDate}=create;
+  const result=call('barista','create',withoutDate);
+  assert.equal(result.data.date,'2026-12-29');
+  assert.equal(result.data.createdAt,'2026-12-29T09:00:00.000Z');
+  assert.equal(call('barista','create',withoutDate).data.id,result.data.id);
+});
+test('the Apps Script fallback requests the local date and 24-hour clock when Intl is absent',()=>{
+  const {ctx,flags,call,create}=fixture();
+  ctx.Intl=undefined;
+  ctx.Utilities.formatDate=(instant,zone,pattern)=>{
+    assert.equal(zone,'America/Anchorage');
+    assert.equal(pattern,'yyyy-MM-dd HH');
+    assert.equal(instant.toISOString(),flags.now);
+    return flags.now==='2026-12-28T17:59:59.000Z' ? '2026-12-28 08' : '2026-12-28 09';
+  };
+  flags.now='2026-12-28T17:59:59.000Z';
+  assert.equal(call('barista','create',create).ok,true);
+  flags.now='2026-12-28T18:00:00.000Z';
+  assert.equal(call('barista','create',{...create,requestId:randomUUID()}).status,400);
 });
 test('access, catalog validation, role and shop restrictions precede changes',()=>{
   const {call,flags,create,tabs,props}=fixture();

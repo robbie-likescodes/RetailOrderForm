@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
-from mixed_order import test_links
+from mixed_order import set_test_clock, test_links
 
 def exercise(browser, link, width):
     with browser.new_context(viewport={'width':width,'height':844},is_mobile=True,
@@ -19,6 +19,7 @@ def exercise(browser, link, width):
         origin='http://'+urlsplit(link).netloc+'/'
         ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(origin) else r.abort())
         page=ctx.new_page()
+        set_test_clock(page)
         page.set_default_timeout(8000)
         errors=[]
         page.on('pageerror',lambda error:errors.append(str(error)))

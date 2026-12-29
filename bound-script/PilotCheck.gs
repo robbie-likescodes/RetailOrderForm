@@ -22,11 +22,13 @@ function runLakeOtisRehearsal() {
   pilotRequire_(!catalog.products.some(p => p.id === '317'), 'Check the duplicate Apple line.');
   const props = PropertiesService.getUserProperties();
   const prefix = 'lake.check.' + Utilities.getUuid() + '.';
+  // Use a fixed morning in this isolated exercise so it can run at any time.
+  const morning = () => new Date('2026-12-28T15:00:00Z');
   const run = (role, action = 'read', p = {}) =>
-    pilotProcess_(pilotStorage_(props, prefix), () => catalog, role, action, p);
+    pilotProcess_(pilotStorage_(props, prefix), () => catalog, role, action, p, undefined, morning);
   try {
     const create = {requestId:Utilities.getUuid(), staff:'Test Barista',
-      date: Utilities.formatDate(new Date(), 'America/Anchorage', 'yyyy-MM-dd'),
+      date: '2026-12-28',
       items: rows.map(([id,,,qty]) => ({id,qty}))};
     const order = run('barista','create',create);
     const retry = run('barista','create',create);

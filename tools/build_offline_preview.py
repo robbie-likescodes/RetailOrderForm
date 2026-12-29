@@ -121,7 +121,9 @@ const sample = {
   notes:'Please put the ice in the freezer.',
   items:[['7',6],['295',1],['18',2],['140',3],['8',2],['425',2]].map(([id,qty])=>({id,qty}))
 };
-const loadSample = () => request('barista','create',sample);
+// The fixed driver demo has its own morning timestamp. Manual orders use now.
+const loadSample = () => pilotProcess_(storage,()=>catalog,'barista','create',sample,
+  undefined,()=>new Date(sample.date+'T14:00:00Z'));
 const nav = document.querySelector('nav');
 const notice = document.getElementById('notice');
 let stop, timer;

@@ -12,6 +12,7 @@ import tempfile
 import threading
 from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -19,7 +20,7 @@ from playwright.sync_api import expect, sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'pilot'))
 from server import make_server
 
-from test_mixed_order import ITEMS
+from test_mixed_order import ITEMS, MORNING
 
 
 @contextmanager
@@ -32,7 +33,8 @@ def test_links():
                 raise ValueError('Use loopback test links only.')
         yield links
         return
-    with tempfile.TemporaryDirectory() as root, make_server(0, Path(root) / 'mixed.sqlite') as server:
+    with (tempfile.TemporaryDirectory() as root, patch('orders.now', return_value=MORNING),
+          make_server(0, Path(root) / 'mixed.sqlite') as server):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -40,6 +42,11 @@ def test_links():
         finally:
             server.shutdown()
             thread.join()
+
+
+def set_test_clock(page):
+    if not os.environ.get('LAKE_MOCK_LINKS'):
+        page.clock.set_fixed_time(MORNING)
 
 
 def set_count(page, item, count):
@@ -83,6 +90,7 @@ def run(browser, links):
         base = f'http://{urlsplit(url).netloc}/'
         ctx.route('**/*', lambda r: r.continue_() if r.request.url.startswith(base) else r.abort())
         page = ctx.new_page()
+        set_test_clock(page)
         page.set_default_timeout(9000)
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.goto(url)

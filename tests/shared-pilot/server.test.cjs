@@ -18,6 +18,7 @@ const roster = [
 function fixture(){
   const privateState = new Map([['lake.staff.v1',JSON.stringify(roster)],['unrelated','keep']]);
   const flags = {account:roster[0].email,lock:true,held:false,read:0,writes:0,fail:false,afterLock:null};
+  flags.now='2026-12-28T15:00:00Z';
   const props = {
     getProperty(k){if(k.startsWith('lake.shared.'))flags.read++;return privateState.get(k)??null},
     getProperties(){flags.read++;return Object.fromEntries(privateState)},
@@ -29,6 +30,10 @@ function fixture(){
   };
   const blob=b=>({getBytes:()=>Buffer.from(b),getDataAsString:()=>Buffer.from(b).toString()});
   const ctx=vm.createContext({
+    Date:class extends Date {
+      constructor(...args) { super(...(args.length ? args : [flags.now])); }
+      static now() { return Date.parse(flags.now); }
+    },
     Session:{getActiveUser:()=>({getEmail:()=>flags.account})},
     PropertiesService:{getScriptProperties:()=>props},
     LockService:{getScriptLock:()=>({tryLock(){if(!flags.lock)return false;assert(!flags.held);flags.held=true;
@@ -47,6 +52,44 @@ function fixture(){
 }
 const create=(staff='Test Barista')=>({requestId:randomUUID(),staff,date:'2026-12-28',
   items:['18','140','295','7','8','425'].map(id=>({id,qty:id==='7'?6:2}))});
+test('new orders stay open through 8:59:59 Anchorage time in winter and summer',()=>{
+  for(const [day,offset] of [['2026-12-28','-09:00'],['2026-06-28','-08:00']]){
+    const {flags,as}=fixture();
+    for(const time of ['06:59:59','07:00:00','08:59:59','09:00:00','16:30:00']){
+      flags.now=day+'T'+time+offset;
+      const writes=flags.writes;
+      const result=as(0,'barista','create',{...create(),date:day});
+      if(time<'09:00:00'){
+        assert.equal(result.ok,true,flags.now);
+        assert.equal(result.data.date,day);
+        assert.equal(result.data.createdAt,new Date(flags.now).toISOString());
+      } else {
+        assert.equal(result.status,400,flags.now);
+        assert.match(result.error,/closed.*7 AM/);
+        assert.doesNotMatch(result.error,/9(?::00)?\s*AM/i);
+        assert.equal(flags.writes,writes);
+      }
+    }
+    assert.equal(as(2,'manager').data.orders.length,3);
+  }
+});
+test('waiting for the lock cannot bypass the cutoff, but retries and corrections remain available',()=>{
+  const {flags,as}=fixture();
+  const request=create();
+  flags.now='2026-12-28T17:59:59Z';
+  const saved=as(0,'barista','create',request).data;
+  const writes=flags.writes;
+  flags.afterLock=()=>{flags.now='2026-12-28T18:00:00Z'};
+  assert.equal(as(0,'barista','create',create()).status,400);
+  assert.equal(as(0,'barista','create',request).data.id,saved.id);
+  assert.equal(as(0,'barista','create',{...request,notes:'different'}).status,409);
+  assert.equal(flags.writes,writes);
+  const updated=as(0,'barista','correct',{requestId:randomUUID(),orderId:saved.id,version:saved.version,
+    staff:request.staff,items:[{id:'7',qty:3}]});
+  assert.equal(updated.data.date,saved.date);
+  assert.equal(updated.data.lines.find(l=>l.id==='7').qty,3);
+  assert.equal(as(1,'driver').data.orders.length,1);
+});
 test('standalone project has only basic Google identity scope and excludes spreadsheet/email connections',()=>{
   const manifest=JSON.parse(files['appsscript.json']);
   assert.deepEqual(manifest.oauthScopes,['https://www.googleapis.com/auth/userinfo.email']);

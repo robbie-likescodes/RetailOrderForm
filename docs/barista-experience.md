@@ -11,7 +11,7 @@ in the pilot catalog. It keeps orders in memory and resets when reloaded.
 | Entry | A single approved role opens directly. Multi-role testers can switch roles in the header. The test label stays visible in the shared app. |
 | Home | The primary action is a new order, an unsent draft or an edit to today’s open order. The last order includes its status and a direct link to details. Completed deliveries have no edit action. |
 | Draft | Resume opens the draft in one tap. A draft with products opens to the selected items. Starting fresh requires confirmation. |
-| Details | A single approved identity is automatic. Multiple identities require selection. The delivery date uses the native picker. Expand notes only when needed. |
+| Details | A single approved identity is automatic. Multiple identities require selection. New orders show same day delivery and a 7 AM deadline. Expand notes only when needed. |
 | Catalog | Search by name, number, size or common terms such as Sharpies, copy paper and dog bones. Exact matches appear first. Plain paper is ordered by the ream. Receipt paper and terminal rolls each have their own line. |
 | Ask the office | In a new rehearsal order, search for a request such as gift cards, enter the quantity and tap Add note. Review or remove it before submitting. These notes require a regular order and have no effect on the pick list or reports. |
 | Filter sheet | Category reveals relevant choices. Short lists use selectable buttons. Long lists use native menus. Preview the result count, then apply or cancel. Cancel restores the earlier filters and position. |
@@ -55,7 +55,7 @@ python3 tests/pilot/barista_ux.py
 python3 tests/pilot/dialog.py
 ```
 
-Before rollout, test the native date picker, keyboard, scrolling and
+Before rollout, test the delivery reminder, keyboard, scrolling and
 reduced motion on iPhone Safari and Android Chrome. Verify the real Google
 sign-in and a complete practice order in the isolated test deployment.
 
@@ -65,4 +65,7 @@ Use `bundle(initial_role='barista')` in `tools/build_offline_preview.py` for a
 standalone rehearsal. To create the separate shared test build, use
 `tools/build_shared_pilot.py`. Both accept an optional private horizontal JPEG
 wordmark. Keep generated files and private artwork outside the public tree.
-The server, access settings, account list and original workbook are unchanged.
+The server assigns the current Anchorage date and accepts new orders until
+9 AM local time. The two-hour grace period stays off the barista screens.
+Corrections retain the original date. Previously accepted receipts can be
+retrieved after closing. The driver sample uses a fixed morning timestamp.
