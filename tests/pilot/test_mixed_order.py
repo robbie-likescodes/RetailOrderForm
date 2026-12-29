@@ -63,9 +63,13 @@ class MixedOrder(unittest.TestCase):
         receipt = self.api('barista', 'create', **order)
         self.assertEqual(receipt['date'], '2026-12-28')
         order_id = receipt['id']
-        self.clock.return_value = MORNING.replace(hour=18, minute=0)
-        blocked = self.api('barista', 'create', status=400, **dict(order, requestId=str(uuid4())))
-        self.assertIn('7 AM Anchorage time', blocked['error'])
+        self.clock.return_value = datetime(2026, 12, 29, tzinfo=timezone.utc)  # 3 PM Dec 28 in Anchorage
+        late = dict(order, requestId=str(uuid4()))
+        saved = self.api('barista', 'create', **late)
+        self.assertTrue(saved['draftSaved'])
+        draft = saved['morningDraft']
+        self.assertEqual(draft['forDate'], '2026-12-29')
+        self.assertEqual(self.api('barista')['morningDraft'], draft)
         self.assertEqual(receipt, self.api('barista', 'create', **order))
         driver, = self.api('driver')['orders']
         self.assertEqual(driver['id'], order_id)
@@ -112,6 +116,23 @@ class MixedOrder(unittest.TestCase):
             self.assertEqual(line['original'], original)
             self.assertEqual((line['qty'], line['picked'], line['delivered']), (total,) * 3)
             self.assertEqual((line['stockShort'], line['finalShort'], line['deliveryGap']), (0, 0, 0))
+
+        # The next shift gets the saved quantities. A retry of yesterday's
+        # delayed request must never turn into an automatic morning order.
+        self.clock.return_value = MORNING.replace(day=29)
+        self.assertEqual(self.api('barista', 'create', **late), saved)
+        self.assertEqual(self.api('driver')['orders'], [final])
+        morning = self.api('barista')
+        self.assertFalse(morning['orderingClosed'])
+        self.assertEqual(morning['morningDraft'], draft)
+        self.assertEqual([{k: item[k] for k in ('id', 'qty')} for item in draft['items']], order['items'])
+        confirm = dict(order, staff='Shift Lead', requestId=str(uuid4()), draftVersion=draft['version'])
+        submitted = self.api('barista', 'create', **confirm)
+        self.assertEqual(submitted['date'], '2026-12-29')
+        self.assertEqual(submitted['staff'], 'Shift Lead')
+        self.assertIsNone(self.api('barista')['morningDraft'])
+        self.api('barista', 'create', status=409, **late)
+        self.assertEqual(self.api('driver')['orders'], [submitted, final])
 
 
 if __name__ == '__main__':

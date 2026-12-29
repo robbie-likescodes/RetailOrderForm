@@ -1,11 +1,14 @@
 """Exercise the real pilot routes against a clean, local database."""
 
+import json
 import sys
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timezone
 from http.client import HTTPConnection
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'pilot'))
@@ -59,6 +62,29 @@ class PilotRoutes(unittest.TestCase):
             self.assertEqual(submit(headers), 415)
         # JSON with a charset reaches the application payload validator.
         self.assertEqual(submit({'Content-Type': 'application/json; charset=UTF-8'}), 400)
+
+    @patch('orders.now', return_value=datetime(2026, 7, 24, 23, tzinfo=timezone.utc))
+    def test_draft_routes_are_versioned_and_barista_only(self, clock):
+        def save(role, key, items, version=None):
+            payload = dict(requestId=key, draftVersion=version, items=items)
+            body = json.dumps(dict(action='saveDraft', payload=payload))
+            return self.request('POST', '/api/' + role, role, {'Content-Type': 'application/json'}, body)
+
+        items = [dict(id='406', qty=3)]
+        status, body = save('barista', 'new-draft', items)
+        self.assertEqual(status, 200)
+        draft = json.loads(body)['morningDraft']
+        self.assertEqual(draft['forDate'], '2026-07-25')
+        self.assertEqual(json.loads(self.get('/api/barista', 'barista')[1])['morningDraft'], draft)
+        for role in ('driver', 'manager'):
+            self.assertEqual(save(role, 'new-draft', items)[0], 403)
+            result = json.loads(self.get('/api/' + role, role)[1])
+            self.assertNotIn('morningDraft', result)
+            self.assertEqual(result['orders'], [])
+        self.assertEqual(save('barista', 'stale-save', [dict(id='406', qty=5)])[0], 409)
+        status, body = save('barista', 'clear-draft', [], draft['version'])
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), dict(draftSaved=True, morningDraft=None))
 
     def test_serves_checked_in_role_pages_and_assets(self):
         for role in ('barista', 'driver', 'manager'):

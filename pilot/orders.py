@@ -8,7 +8,8 @@ from zoneinfo import ZoneInfo
 
 SHOP = 'Lake Otis'
 ANCHORAGE = ZoneInfo('America/Anchorage')
-ACTIONS = {'barista': {'create','correct'}, 'driver': {'ack','pick','depart','deliver','finish'}, 'manager': set()}
+NEW_ORDER_CUTOFF = 15  # Keep the 7 AM reminder. Only new submissions close at 3 PM.
+ACTIONS = {'barista': {'create','correct','saveDraft'}, 'driver': {'ack','pick','depart','deliver','finish'}, 'manager': set()}
 REASONS = {'Out of stock','Could not locate','Other','Unknown'}
 
 class Problem(ValueError):
@@ -42,11 +43,10 @@ def approved(catalog,shop):
         valid[product['id']]={k:product[k] for k in ('id','name','category','unit','pack','brand','variant')}
     return valid
 
-def mark_new_products(db,shop,products):
+def mark_new_products(db,shop,products,today):
     # One snapshot per shop. A null date means already known, an absent ID is new.
     row=db.execute('SELECT data FROM catalog_snapshots WHERE shop=?',(shop,)).fetchone()
     previous=json.loads(row[0]) if row else {}
-    today=now().astimezone(ANCHORAGE).date()
     first_day=(today-timedelta(days=6)).isoformat()
     last_day=today.isoformat()
     active={}
@@ -72,21 +72,44 @@ def recalculate(line):
     line['finalShort']=None if delivered is None else max(0,requested-delivered)
     line['overDelivered']=None if delivered is None else max(0,delivered-requested)
 
-def change_request(order,p,products,initial,stamp):
-    items=p.get('items')
-    check(isinstance(items,list) and 0<len(items)<=100,'Select at least one item. Maximum 100 per submission.')
+def checked_items(items,products,*,allow_empty=False,allow_removal=False):
+    check(isinstance(items,list) and len(items)<=100,'Use a list of up to 100 items.')
+    check(items or allow_empty,'Select at least one item.')
     seen=set()
-    changes=[]
-    lines={l['id']:l for l in order['lines']}
     for item in items:
         check(isinstance(item,dict),'Invalid item.')
         key=text(item.get('id'))
         check(key not in seen,'Each item may appear only once.')
         seen.add(key)
-        qty=number(item.get('qty'),1 if initial else 0)
-        line=lines.get(key)
+        qty=number(item.get('qty'),0 if allow_removal else 1)
         if qty:
             check(key in products,'This item is no longer available for this shop. Review the catalog.',409)
+        yield key,qty
+
+def draft_row(db):
+    return db.execute('SELECT request,signature,data FROM morning_drafts WHERE shop=?',(SHOP,)).fetchone()
+
+def save_draft(db,action,p,key,signature,catalog,day):
+    products=approved(catalog,SHOP)
+    items=[dict(products[item],qty=qty) for item,qty in
+           checked_items(p.get('items'),products,allow_empty=action=='saveDraft')]
+    notes=text(p.get('notes',''),400 if action=='saveDraft' else 2000)
+    draft=None
+    if items or notes:
+        draft=dict(version=key,forDate=day.isoformat(),items=items,notes=notes)
+        # Remember draft starts even after clearing or submitting. Later autosaves
+        # require the previous version, so only the latest needs a retry receipt.
+        if p.get('draftVersion') is None or action=='create':
+            db.execute('INSERT INTO receipts(request) VALUES (?)',(key,))
+    db.execute('INSERT OR REPLACE INTO morning_drafts VALUES (?,?,?,?)',
+               (SHOP,key,signature,json.dumps(draft)))
+    return dict(draftSaved=True,morningDraft=draft)
+
+def change_request(order,p,products,initial,stamp):
+    changes=[]
+    lines={l['id']:l for l in order['lines']}
+    for key,qty in checked_items(p.get('items'),products,allow_removal=not initial):
+        line=lines.get(key)
         if not line:
             check(qty,'Choose an existing item to remove.')
             line=dict(products[key],original=qty if initial else 0,qty=0,picked=None,delivered=None,
@@ -108,19 +131,10 @@ def change_request(order,p,products,initial,stamp):
     check(sum(l['qty']>0 for l in order['lines'])<=100,'Keep up to 100 current product lines.')
     return changes
 
-def apply(order,action,p,catalog):
-    instant=now()
+def apply(order,action,p,catalog,instant,author):
     stamp=instant.isoformat(timespec='milliseconds').replace('+00:00','Z')
-    author='Test Driver'
-    if action in ('create','correct'):
-        author=text(p.get('staff'))
-        check(author in catalog['staff'],'Choose an approved staff member.',403)
     if action=='create':
-        # The delivery date, deadline and audit timestamp all use one server clock reading.
-        local=instant.astimezone(ANCHORAGE)
-        today=local.date().isoformat()
-        # The public deadline is 7 AM. Keep the two-hour grace period server-side.
-        check(local.hour < 9,'Ordering is closed for today. Orders must be in by 7 AM Anchorage time.')
+        today=instant.astimezone(ANCHORAGE).date().isoformat()
         check(p.get('date',today)==today,'Delivery is for today only. Review the order and try again.')
         order=dict(id='LO-'+secrets.token_hex(5).upper(),shop=SHOP,staff=author,date=today,
                    notes=text(p.get('notes',''),2000),createdAt=stamp,revision=1,version=0,ackRevision=1,
@@ -192,6 +206,9 @@ class Store:
             CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS receipts(request TEXT PRIMARY KEY, signature TEXT, order_id TEXT);
             CREATE TABLE IF NOT EXISTS catalog_snapshots(shop TEXT PRIMARY KEY, data TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS morning_drafts(
+                shop TEXT PRIMARY KEY, request TEXT NOT NULL, signature TEXT NOT NULL, data TEXT NOT NULL
+            );
             ''')
     def read(self,role):
         check(role in ACTIONS,'Invalid role.',403)
@@ -200,12 +217,17 @@ class Store:
                 db.execute('BEGIN IMMEDIATE')
             c=json.loads(self.catalog_path.read_text(encoding='utf-8'))
             products=approved(c,SHOP) if role!='driver' else {}
+            extra={}
             if role=='barista':
-                mark_new_products(db,SHOP,products)
+                local=now().astimezone(ANCHORAGE)
+                mark_new_products(db,SHOP,products,local.date())
+                row=draft_row(db)
+                extra=dict(orderDate=local.date().isoformat(),orderingClosed=local.hour>=NEW_ORDER_CUTOFF,
+                           morningDraft=json.loads(row[2]) if row else None)
             orders=[json.loads(row[0]) for row in db.execute('SELECT data FROM orders ORDER BY rowid DESC')]
         return dict(shop=SHOP,shops=c['shops'],staff=c['staff'] if role=='barista' else [],
                     products=list(products.values()),
-                    orders=[o for o in orders if o['shop']==SHOP])
+                    orders=[o for o in orders if o['shop']==SHOP],**extra)
     def write(self,role,action,p):
         check(isinstance(action,str) and action in ACTIONS.get(role,set()),'This role cannot do that.',403)
         check(isinstance(p,dict),'Invalid request.')
@@ -215,12 +237,36 @@ class Store:
         signature=json.dumps([role,action,p],sort_keys=True)
         with sqlite3.connect(self.path) as db:
             db.execute('BEGIN IMMEDIATE')
+            if action in ('create','saveDraft'):
+                row=draft_row(db)
+                draft=json.loads(row[2]) if row else None
+                if row and row[0]==key:
+                    check(row[1]==signature,'This request was already used. Review before saving.',409)
+                    return dict(draftSaved=True,morningDraft=draft)
             existing=db.execute('SELECT signature,order_id FROM receipts WHERE request=?',(key,)).fetchone()
             if existing:
                 check(existing[0]==signature,'This request was already used. Review before saving.',409)
-                return json.loads(db.execute('SELECT data FROM orders WHERE id=?',(existing[1],)).fetchone()[0])
+                saved=json.loads(db.execute('SELECT data FROM orders WHERE id=?',(existing[1],)).fetchone()[0])
+                check(saved['shop']==SHOP,'Wrong shop.',403)
+                return saved
+            # Decide once under the write lock, after checking retries. A delayed
+            # create can become a draft, but an accepted order stays accepted.
+            instant=now()
+            catalog=json.loads(self.catalog_path.read_text(encoding='utf-8'))
+            author='Test Driver'
+            if action in ('create','correct'):
+                author=text(p.get('staff'))
+                check(author in catalog['staff'],'Choose an approved staff member.',403)
             order=None
-            if action!='create':
+            if action in ('create','saveDraft'):
+                check(p.get('draftVersion')==(draft['version'] if draft else None),
+                      'The shared draft changed. Refresh and review it before saving.',409)
+                local=instant.astimezone(ANCHORAGE)
+                closed=local.hour>=NEW_ORDER_CUTOFF
+                if action=='saveDraft' or closed:
+                    day=local.date()+timedelta(days=1 if closed else 0)
+                    return save_draft(db,action,p,key,signature,catalog,day)
+            else:
                 oid=text(p.get('orderId'))
                 row=db.execute('SELECT data FROM orders WHERE id=?',(oid,)).fetchone()
                 check(row,'Order unavailable.',404)
@@ -228,8 +274,10 @@ class Store:
                     latest=db.execute('SELECT id FROM orders ORDER BY rowid DESC LIMIT 1').fetchone()
                     check(latest[0]==oid,'A newer order exists. Reopen corrections to review it.',409)
                 order=json.loads(row[0])
-            updated=apply(order,action,p,json.loads(self.catalog_path.read_text(encoding='utf-8')))
+            updated=apply(order,action,p,catalog,instant,author)
             db.execute('INSERT INTO orders VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',
                        (updated['id'],json.dumps(updated)))
             db.execute('INSERT INTO receipts VALUES (?,?,?)',(key,signature,updated['id']))
+            if action=='create':
+                db.execute('DELETE FROM morning_drafts WHERE shop=?',(SHOP,))
         return updated

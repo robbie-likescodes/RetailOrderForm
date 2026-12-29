@@ -112,36 +112,8 @@ function pilotSignature_(value) {
 }
 
 function pilotProcess_(storage, getCatalog, role, action, p, identity, clock = () => new Date()) {
-  const roles = {barista: ['create','correct'], driver: ['ack','pick','depart','deliver','finish'], manager: []};
-  pilotRequire_(typeof role === 'string' && Object.prototype.hasOwnProperty.call(roles,role) &&
-    (action === 'read' || roles[role].includes(action)), 'Invalid test role or action.', 403);
-  pilotRequire_(p && typeof p === 'object' && !Array.isArray(p) &&
-    (!('shop' in p) || p.shop === 'Lake Otis'), 'Invalid shop or request.', 403);
-  const state = storage.load();
-  const orders = state.orders;
-  if (action === 'read') {
-    const catalog = role === 'driver' ? {products: []} : getCatalog();
-    return {shop:'Lake Otis', shops:identity ? ['Lake Otis'] : ['Boniface','Camelot','Huffman','Lake Otis','Muldoon'],
-      staff: role === 'barista' ? catalog.staff : [], products: catalog.products, orders};
-  }
-  pilotRequire_(typeof p.requestId === 'string' && /^[a-zA-Z0-9_-]{8,100}$/.test(p.requestId) &&
-    JSON.stringify(p).length <= 25000, 'Invalid request identifier or size.', 400);
-  const signature = pilotSignature_(identity ? [identity.email,identity.name,role,action,p] : [role,action,p]);
-  const receipt = state.receipts.find(r => r.request === p.requestId);
-  if (receipt) {
-    pilotRequire_(receipt.signature === signature, 'This request was already used. Refresh and review.');
-    const saved = orders.find(o => o.id === receipt.id);
-    pilotRequire_(saved, 'Review stored receipt.', 503);
-    return saved;
-  }
-  const creating = action === 'create';
-  const index = creating ? -1 : orders.findIndex(o => o.id === p.orderId);
-  pilotRequire_(creating || index >= 0, 'Order unavailable.', 404);
-  pilotRequire_(action !== 'correct' || index === 0, 'A newer order exists. Reopen corrections.');
-  // Only a fresh order needs the cutoff check. A retry above can recover an
-  // accepted order at any hour. Neither the clock nor the zone comes from p.
-  const now = clock();
-  if (creating) {
+  // Called under the write lock. Neither the clock nor the zone comes from the browser.
+  function shopTime(now) {
     const timeZone = 'America/Anchorage';
     let day, hour;
     if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
@@ -154,19 +126,94 @@ function pilotProcess_(storage, getCatalog, role, action, p, identity, clock = (
     } else {
       [day, hour] = Utilities.formatDate(now, timeZone, 'yyyy-MM-dd HH').split(' ');
     }
-    // The 7 AM staff deadline includes a two-hour grace period.
-    pilotRequire_(Number(hour) < 9,
-      'Ordering is closed for today. Orders must be in by 7 AM Anchorage time.', 400);
-    pilotRequire_(!('date' in p) || p.date === day,
-      'Delivery is for today only. Review the order and try again.', 400);
-    p = {...p, date:day};
+    return {orderDate:day, orderingClosed:Number(hour) >= 15};
+  }
+  const roles = {barista: ['create','saveDraft','correct'], driver: ['ack','pick','depart','deliver','finish'], manager: []};
+  pilotRequire_(typeof role === 'string' && Object.prototype.hasOwnProperty.call(roles,role) &&
+    (action === 'read' || roles[role].includes(action)), 'Invalid test role or action.', 403);
+  pilotRequire_(p && typeof p === 'object' && !Array.isArray(p) &&
+    (!('shop' in p) || p.shop === 'Lake Otis'), 'Invalid shop or request.', 403);
+  const state = storage.load();
+  const orders = state.orders;
+  const morningDraft = state.morningDraft || null;
+  if (action === 'read') {
+    const catalog = role === 'driver' ? {products: []} : getCatalog();
+    return {shop:'Lake Otis', shops:identity ? ['Lake Otis'] : ['Boniface','Camelot','Huffman','Lake Otis','Muldoon'],
+      staff: role === 'barista' ? catalog.staff : [], products: catalog.products, orders,
+      ...(role === 'barista' ? {morningDraft, ...shopTime(clock())} : {})};
+  }
+  pilotRequire_(typeof p.requestId === 'string' && /^[a-zA-Z0-9_-]{8,100}$/.test(p.requestId) &&
+    JSON.stringify(p).length <= 25000, 'Invalid request identifier or size.', 400);
+  const signature = pilotSignature_(identity ? [identity.email,identity.name,role,action,p] : [role,action,p]);
+  const conflict = 'The morning draft changed. Refresh and review it before saving.';
+  if (state.draftReceipt && state.draftReceipt.request === p.requestId) {
+    pilotRequire_(state.draftReceipt.signature === signature, conflict);
+    return {draftSaved:true, morningDraft};
+  }
+  const receipt = state.receipts.find(r => r.request === p.requestId);
+  if (receipt) {
+    pilotRequire_(!receipt.draft, conflict);
+    pilotRequire_(receipt.signature === signature, 'This request was already used. Refresh and review.');
+    const saved = orders.find(o => o.id === receipt.id);
+    pilotRequire_(saved, 'Review stored receipt.', 503);
+    return saved;
+  }
+  const creating = action === 'create', drafting = action === 'saveDraft';
+  const index = creating || drafting ? -1 : orders.findIndex(o => o.id === p.orderId);
+  pilotRequire_(creating || drafting || index >= 0, 'Order unavailable.', 404);
+  pilotRequire_(action !== 'correct' || index === 0, 'A newer order exists. Reopen corrections.');
+  // Accepted orders can be recovered at any hour. Corrections have no cutoff.
+  const now = clock();
+  const catalog = role === 'barista' ? getCatalog() : null;
+  if (creating || drafting) {
+    const {orderDate,orderingClosed} = shopTime(now);
+    const {draftVersion = null, ...payload} = p;
+    pilotRequire_(draftVersion === (morningDraft && morningDraft.version), conflict);
+    if (drafting) {
+      pilotRequire_(Object.keys(payload).every(k => ['requestId','shop','items','notes'].includes(k)) &&
+        Array.isArray(payload.items), 'Invalid draft.', 400);
+    } else {
+      pilotRequire_(!('date' in payload) || payload.date === orderDate,
+        'Delivery is for today only. Review the order and try again.', 400);
+    }
+    p = {...payload, date:orderDate};
+    if (drafting || orderingClosed) {
+      const notes = 'notes' in p ? p.notes : '';
+      const limit = drafting ? 400 : 2000;
+      pilotRequire_(typeof notes === 'string' && notes.length <= limit, 'Use text up to ' + limit + ' characters.', 400);
+      let items = [];
+      if (creating || p.items.length) {
+        // Reuse the pure order validator for quantities, availability and product
+        // snapshots. A draft has no staff attribution, order ID or events.
+        const checked = pilotApply_(null, 'create', drafting ? {...p, staff:catalog.staff[0]} : p,
+          catalog, now.toISOString(), 'draft');
+        items = checked.lines.map(({id,name,category,unit,pack,brand,variant,qty}) =>
+          ({id,name,category,unit,pack,brand,variant,qty}));
+      }
+      // Increment the Anchorage calendar label, even on a 23- or 25-hour day.
+      const forDate = orderingClosed ?
+        new Date(Date.parse(orderDate + 'T00:00:00Z') + 86400000).toISOString().slice(0,10) : orderDate;
+      const draft = items.length || notes.trim() ? {version:p.requestId, forDate, items, notes:notes.trim()} : null;
+      if (!draft && !morningDraft) return {draftSaved:true, morningDraft:null};
+      // A first save has no parent version and could otherwise recreate a cleared
+      // draft. Keep its ID and late submission IDs. Subsequent autosaves carry a
+      // parent version, so only the latest needs a full receipt for safe retries.
+      if (!morningDraft || creating) state.receipts.push({request:p.requestId, draft:true});
+      state.draftReceipt = {request:p.requestId, signature};
+      state.morningDraft = draft;
+      storage.save(state);
+      return {draftSaved:true, morningDraft:draft};
+    }
   }
   const id = creating ? 'LO-TEST-' + Utilities.getUuid().slice(0,13).toUpperCase() : p.orderId;
   pilotRequire_(!creating || !orders.some(o => o.id === id), 'Test ID conflict. Retry.');
-  const catalog = role === 'barista' ? getCatalog() : null;
   const updated = pilotApply_(orders[index], action, p, catalog, now.toISOString(), id, identity ? identity.name : 'Owner rehearsal');
   if (identity) updated.events[updated.events.length - 1].actor = identity.name;
-  if (creating) orders.unshift(updated);
+  if (creating) {
+    orders.unshift(updated);
+    delete state.morningDraft;
+    delete state.draftReceipt;
+  }
   else orders[index] = updated;
   state.receipts.push({request: p.requestId, signature, id});
   storage.save(state);

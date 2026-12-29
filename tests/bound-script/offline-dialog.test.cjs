@@ -34,7 +34,7 @@ test('offline dialog opens blank or runs an isolated practice route in memory', 
     };
     ctx.window = ctx;
     vm.runInNewContext(source, ctx);
-    return {ctx, elements, sample};
+    return {ctx, elements, sample, setInstant(value){instant=value;}};
   }
   const {ctx,elements,sample}=load();
   buttons[0].click();
@@ -76,6 +76,32 @@ test('offline dialog opens blank or runs an isolated practice route in memory', 
   await new Promise(setImmediate);
   assert.equal(direct.ctx.Portal.driverDrafts,draftMap);
   assert.equal((await direct.ctx.Portal.read()).orders.length,1);
+
+  await t.test('the practice page retains a late basket across role changes until a morning submission',async()=>{
+    const demo=load('','2026-03-08T23:00:00Z'); // 3 PM after the spring time change.
+    buttons[0].click();
+    const portal=demo.ctx.Portal;
+    assert.equal((await portal.read()).orderingClosed,true);
+    const items=[{id:'7',qty:3}];
+    const saved=await portal.send('saveDraft',{requestId:portal.id(),draftVersion:null,items,notes:'Ice'});
+    assert.equal(saved.draftSaved,true);
+    assert.equal(saved.morningDraft.forDate,'2026-03-09');
+    buttons[1].click();
+    const driver=await demo.ctx.Portal.read();
+    assert.equal('morningDraft' in driver,false);
+    assert.equal(driver.orders.length,0);
+    demo.setInstant('2026-03-09T14:00:00Z');
+    buttons[0].click();
+    const morning=await demo.ctx.Portal.read();
+    assert.equal(morning.orderingClosed,false);
+    assert.equal(morning.orders.length,0);
+    assert.deepEqual(morning.morningDraft,saved.morningDraft);
+    const order=await demo.ctx.Portal.send('create',{requestId:portal.id(),staff:'Shift Lead',
+      items,notes:morning.morningDraft.notes,draftVersion:morning.morningDraft.version});
+    assert.equal(order.date,'2026-03-09');
+    assert.equal((await demo.ctx.Portal.read()).morningDraft,null);
+    assert.equal((await demo.ctx.Portal.read()).orders.length,1);
+  });
 
   await t.test('#new-items demonstrates two arrivals without changing the regular catalog',async()=>{
     const demo=load('#new-items','2026-03-10T05:00:00Z');

@@ -52,35 +52,51 @@ function fixture(){
 }
 const create=(staff='Test Barista')=>({requestId:randomUUID(),staff,date:'2026-12-28',
   items:['18','140','295','7','8','425'].map(id=>({id,qty:id==='7'?6:2}))});
-test('new orders stay open through 8:59:59 Anchorage time in winter and summer',()=>{
-  for(const [day,offset] of [['2026-12-28','-09:00'],['2026-06-28','-08:00']]){
+test('Anchorage new orders stay open through 2:59:59 PM, then save for the next calendar day',()=>{
+  for(const [day,offset,nextDay] of [
+    ['2026-12-31','-09:00','2027-01-01'],['2026-06-28','-08:00','2026-06-29'],
+    ['2026-03-07','-09:00','2026-03-08'],['2026-10-31','-08:00','2026-11-01']
+  ]){
     const {flags,as}=fixture();
-    for(const time of ['06:59:59','07:00:00','08:59:59','09:00:00','16:30:00']){
+    let draftVersion=null;
+    for(const time of ['06:59:59','07:00:00','09:00:00','14:59:59','15:00:00','23:59:59']){
       flags.now=day+'T'+time+offset;
-      const writes=flags.writes;
-      const result=as(0,'barista','create',{...create(),date:day});
-      if(time<'09:00:00'){
-        assert.equal(result.ok,true,flags.now);
+      const view=as(0,'barista').data;
+      assert.equal(view.orderDate,day);
+      assert.equal(view.orderingClosed,time>='15:00:00');
+      const payload={...create(),date:day,draftVersion};
+      const result=as(0,'barista','create',payload);
+      assert.equal(result.ok,true,flags.now);
+      if(time<'15:00:00'){
         assert.equal(result.data.date,day);
         assert.equal(result.data.createdAt,new Date(flags.now).toISOString());
       } else {
-        assert.equal(result.status,400,flags.now);
-        assert.match(result.error,/closed.*7 AM/);
-        assert.doesNotMatch(result.error,/9(?::00)?\s*AM/i);
-        assert.equal(flags.writes,writes);
+        assert.equal(result.data.draftSaved,true);
+        assert.equal(result.data.morningDraft.forDate,nextDay);
+        draftVersion=payload.requestId;
+        assert.equal(result.data.morningDraft.version,draftVersion);
       }
     }
-    assert.equal(as(2,'manager').data.orders.length,3);
+    assert.equal(as(2,'manager').data.orders.length,4);
+    flags.now=nextDay+'T00:00:00'+offset;
+    const morning=as(0,'barista').data;
+    assert.equal(morning.orderingClosed,false);
+    assert.equal(morning.orderDate,nextDay);
+    assert.equal(morning.morningDraft.version,draftVersion);
+    assert.equal(morning.orders.length,4);
   }
 });
 test('waiting for the lock cannot bypass the cutoff, but retries and corrections remain available',()=>{
   const {flags,as}=fixture();
   const request=create();
-  flags.now='2026-12-28T17:59:59Z';
+  flags.now='2026-12-28T23:59:59Z';
   const saved=as(0,'barista','create',request).data;
+  const late=create();
+  flags.afterLock=()=>{flags.now='2026-12-29T00:00:00Z'};
+  const draft=as(0,'barista','create',late).data;
+  assert.equal(draft.draftSaved,true);
   const writes=flags.writes;
-  flags.afterLock=()=>{flags.now='2026-12-28T18:00:00Z'};
-  assert.equal(as(0,'barista','create',create()).status,400);
+  assert.deepEqual(as(0,'barista','create',late).data,draft);
   assert.equal(as(0,'barista','create',request).data.id,saved.id);
   assert.equal(as(0,'barista','create',{...request,notes:'different'}).status,409);
   assert.equal(flags.writes,writes);
@@ -88,6 +104,57 @@ test('waiting for the lock cannot bypass the cutoff, but retries and corrections
     staff:request.staff,items:[{id:'7',qty:3}]});
   assert.equal(updated.data.date,saved.date);
   assert.equal(updated.data.lines.find(l=>l.id==='7').qty,3);
+  assert.equal(as(1,'driver').data.orders.length,1);
+  assert.deepEqual(as(0,'barista').data.morningDraft,draft.morningDraft);
+});
+test('a different barista can review and submit the draft once, with no access for other roles',()=>{
+  const {flags,as}=fixture();
+  flags.now='2026-12-29T03:30:00Z';
+  const {date,...late}=create();
+  late.notes='Keep ice frozen';
+  const saved=as(0,'barista','create',late).data;
+  const draft=saved.morningDraft;
+  assert.equal(draft.version,late.requestId);
+  assert.equal(draft.notes,late.notes);
+  assert.equal(draft.items.find(p=>p.id==='7').name,'Ice');
+  assert.deepEqual(draft.items.map(({id,qty})=>({id,qty})),late.items);
+  assert.deepEqual(Object.keys(draft).sort(),['forDate','items','notes','version']);
+  for (const [i,role] of [[1,'driver'],[2,'manager'],[3,'driver'],[3,'manager']]) {
+    const data=as(i,role).data;
+    assert.equal('morningDraft' in data,false);
+    assert.deepEqual(data.orders,[]);
+    assert.equal(as(i,role,'saveDraft',late).status,403);
+  }
+  flags.now='2026-12-29T15:00:00Z';
+  assert.deepEqual(as(0,'barista','create',late).data,saved);
+  assert.equal(as(3,'barista','create',{...late,staff:'Self Tester'}).status,409);
+  const start=as(3,'barista').data;
+  assert.deepEqual(start.morningDraft,draft);
+  assert.deepEqual(start.orders,[]);
+  const update={requestId:randomUUID(),draftVersion:draft.version,notes:'Recounted',items:[{id:'7',qty:4}]};
+  assert.equal(as(3,'barista','saveDraft',update).data.morningDraft.forDate,'2026-12-29');
+  assert.equal(as(0,'barista','saveDraft',update).status,409);
+  assert.equal(as(0,'barista','saveDraft',{...update,requestId:randomUUID(),items:[]}).status,409);
+  assert.equal(as(0,'barista','create',late).status,409);
+  const submit={...update,requestId:randomUUID(),staff:'Self Tester'};
+  assert.equal(as(3,'barista','create',submit).status,409);
+  submit.draftVersion=update.requestId;
+  assert.equal(as(3,'barista','create',{...submit,draftVersion:null}).status,409);
+  assert.equal(as(3,'barista','create',{...submit,staff:'Test Barista'}).status,403);
+  flags.fail=true;
+  assert.equal(as(3,'barista','create',submit).status,500);
+  assert.equal(as(0,'barista').data.morningDraft.version,update.requestId);
+  assert.equal(as(1,'driver').data.orders.length,0);
+  flags.fail=false;
+  const order=as(3,'barista','create',submit).data;
+  assert.equal(order.staff,'Self Tester');
+  assert.equal(order.date,'2026-12-29');
+  assert.equal(order.lines[0].qty,4);
+  assert.equal(as(3,'barista','create',submit).data.id,order.id);
+  assert.equal(as(0,'barista').data.morningDraft,null);
+  assert.equal(as(0,'barista','create',late).status,409);
+  assert.equal(as(3,'barista','saveDraft',update).status,409);
+  assert.equal(as(3,'barista','create',{...submit,requestId:randomUUID()}).status,409);
   assert.equal(as(1,'driver').data.orders.length,1);
 });
 test('standalone project has only basic Google identity scope and excludes spreadsheet/email connections',()=>{

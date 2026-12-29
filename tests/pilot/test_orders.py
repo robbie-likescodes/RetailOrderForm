@@ -1,5 +1,5 @@
-import json, unittest, tempfile, uuid, shutil, sys
-from datetime import datetime, timezone
+import json, unittest, tempfile, uuid, shutil, sys, sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
@@ -42,34 +42,137 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(order['date'],'2026-12-24')
         self.assertEqual(order['createdAt'],'2026-12-24T15:30:00.000Z')
     def test_anchorage_cutoff_and_retries(self):
-        # AKST is UTC-9, AKDT is UTC-8. The store must not use the server's local zone.
+        # AKST is UTC-9, AKDT is UTC-8. Local midnight opens the new day.
         for month,offset in [(12,9),(7,8)]:
             with self.subTest(month=month):
-                def time_at(hour,minute=0,second=0,microsecond=0):
-                    self.clock.return_value=datetime(2026,month,24,hour+offset,minute,
-                                                     second,microsecond,tzinfo=timezone.utc)
-                def submit():
-                    return self.db.write('barista','create',
-                        dict(requestId=rid(),staff='Test Barista',items=[line()]))
-                time_at(0)
-                self.assertEqual(submit()['date'],f'2026-{month:02}-24')
-                time_at(7)
-                submit()
-                time_at(8,59,59,999000)
-                payload=dict(requestId=rid(),staff='Test Barista',items=[line()])
+                start=datetime(2026,month,24,offset,tzinfo=timezone.utc)
+                def time_at(hour):
+                    self.clock.return_value=start+timedelta(hours=hour)
+                def request():
+                    return dict(requestId=rid(),staff='Test Barista',items=[line()])
+                for hour in [0,7,9]:
+                    time_at(hour)
+                    self.assertEqual(self.db.write('barista','create',request())['date'],f'2026-{month:02}-24')
+                self.clock.return_value=start+timedelta(hours=15,microseconds=-1)
+                self.assertFalse(self.db.read('barista')['orderingClosed'])
+                payload=request()
                 self.o=self.db.write('barista','create',payload)
-                time_at(9)
-                with self.assertRaises(Problem) as exc:
-                    submit()
-                self.assertEqual(str(exc.exception),
-                    'Ordering is closed for today. Orders must be in by 7 AM Anchorage time.')
+                time_at(15)
+                state=self.db.read('barista')
+                self.assertTrue(state['orderingClosed'])
+                self.assertEqual(state['orderDate'],f'2026-{month:02}-24')
+                self.assertIsNone(state['morningDraft'])
+                late=request()
+                saved=self.db.write('barista','create',late)
+                self.assertTrue(saved['draftSaved'])
+                draft=saved['morningDraft']
+                self.assertEqual(draft['version'],late['requestId'])
+                self.assertEqual(draft['forDate'],f'2026-{month:02}-25')
                 self.assertEqual(self.db.write('barista','create',payload),self.o)
                 self.do('correct',items=[line(7)])
                 self.assertEqual(self.l['qty'],7)
-                # One second before local midnight, the UTC day has already advanced.
-                self.clock.return_value=datetime(2026,month,25,offset-1,59,59,tzinfo=timezone.utc)
-                with self.assertRaisesRegex(Problem,'Ordering is closed'):
-                    submit()
+                self.clock.return_value=start+timedelta(days=1,seconds=-1)
+                self.assertTrue(self.db.read('barista')['orderingClosed'])
+                time_at(24)
+                second=Store(self.db.path,self.file)
+                self.assertEqual(second.write('barista','create',late),saved)
+                morning=second.read('barista')
+                self.assertFalse(morning['orderingClosed'])
+                self.assertEqual(morning['orderDate'],draft['forDate'])
+                self.assertEqual(morning['morningDraft'],draft)
+                self.assertEqual(len(morning['orders']),len(state['orders']))
+                confirm=dict(request(),draftVersion=draft['version'])
+                submitted=second.write('barista','create',confirm)
+                self.assertEqual(submitted['date'],draft['forDate'])
+                self.assertEqual(self.db.write('barista','create',confirm),submitted)
+                self.assertIsNone(self.db.read('barista')['morningDraft'])
+                with self.assertRaises(Problem) as exc:
+                    self.db.write('barista','create',late)
+                self.assertEqual(exc.exception.status,409)
+                self.assertEqual(len(self.db.read('driver')['orders']),len(state['orders'])+1)
+    def test_shared_draft_is_private_to_shop_baristas_and_uses_catalog(self):
+        self.clock.return_value=datetime(2027,1,1,1,tzinfo=timezone.utc) # Dec 31, 4 PM
+        p=dict(requestId=rid(),draftVersion=None,items=[dict(line(),name='forged')],notes='  Stock check  ')
+        product=next(i for i in self.db.read('barista')['products'] if i['id']=='406')
+        draft=dict(version=p['requestId'],forDate='2027-01-01',items=[dict(product,qty=6)],notes='Stock check')
+        saved=self.db.write('barista','saveDraft',p)
+        self.assertEqual(saved,dict(draftSaved=True,morningDraft=draft))
+        self.assertEqual(Store(self.db.path,self.file).read('barista')['morningDraft'],draft)
+        for who in ('manager','driver'):
+            view=self.db.read(who)
+            self.assertNotIn('morningDraft',view)
+            self.assertEqual(view['orders'],[self.o])
+            with self.assertRaises(Problem) as exc:
+                self.db.write(who,'saveDraft',p)
+            self.assertEqual(exc.exception.status,403)
+        with patch('orders.SHOP','Huffman'):
+            self.assertIsNone(self.db.read('barista')['morningDraft'])
+            self.db.write('barista','saveDraft',dict(requestId=rid(),items=[],notes='Local only'))
+        with self.assertRaises(Problem) as exc:
+            self.db.write('barista','saveDraft',dict(p,shop='Huffman'))
+        self.assertEqual(exc.exception.status,403)
+        self.assertEqual(self.db.read('barista')['morningDraft'],draft)
+    def test_notes_draft_and_clear_do_not_resurrect_on_retry(self):
+        start=dict(requestId=rid(),items=[],notes='Call the office')
+        first=self.db.write('barista','saveDraft',start)
+        self.assertEqual(first['morningDraft']['forDate'],'2026-12-24')
+        self.assertEqual(self.db.write('barista','saveDraft',start),first)
+        add=dict(requestId=rid(),items=[line()],draftVersion=start['requestId'])
+        second=self.db.write('barista','saveDraft',add)
+        clear=dict(requestId=rid(),items=[],notes='',draftVersion=add['requestId'])
+        for invalid in [dict(clear,draftVersion=None),dict(clear,draftVersion=start['requestId']),
+                        dict(add,items=[line(8)]),start]:
+            with self.assertRaises(Problem) as exc:
+                self.db.write('barista','saveDraft',invalid)
+            self.assertEqual(exc.exception.status,409)
+        self.assertEqual(self.db.read('barista')['morningDraft'],second['morningDraft'])
+        for _ in range(2):
+            self.assertEqual(self.db.write('barista','saveDraft',clear),dict(draftSaved=True,morningDraft=None))
+        for stale in (start,add):
+            self.assertRaises(Problem,self.db.write,'barista','saveDraft',stale)
+        self.assertIsNone(self.db.read('barista')['morningDraft'])
+    def test_invalid_updates_and_failed_create_preserve_draft(self):
+        saved=self.db.write('barista','saveDraft',dict(requestId=rid(),items=[line()]))['morningDraft']
+        p=dict(self.initial,draftVersion=saved['version'])
+        for action in ('saveDraft','create'):
+            with self.assertRaises(Problem) as exc:
+                self.db.write('barista',action,dict(self.initial,requestId=rid()))
+            self.assertEqual(exc.exception.status,409)
+            for invalid in [None,[line(0)],[line(10000)],[line(True)],[line(),line()],[line(1,'000')]]:
+                self.assertRaises(Problem,self.db.write,'barista',action,dict(p,requestId=rid(),items=invalid))
+        self.assertRaises(Problem,self.db.write,'barista','create',dict(p,requestId=rid(),staff='unlisted'))
+        catalog=json.loads(self.file.read_text())
+        next(i for i in catalog['products'] if i['id']=='406')['active']=False
+        self.file.write_text(json.dumps(catalog))
+        for action in ('create','saveDraft'):
+            self.assertRaises(Problem,self.db.write,'barista',action,dict(p,requestId=rid()))
+        self.assertEqual(self.db.read('barista')['morningDraft'],saved)
+    def test_concurrent_saves_and_submission_cannot_overwrite_one_another(self):
+        first=dict(requestId=rid(),items=[line()])
+        with ThreadPoolExecutor(4) as pool:
+            results=list(pool.map(lambda _:self.db.write('barista','saveDraft',first),range(4)))
+        self.assertTrue(all(value==results[0] for value in results))
+        def race(action):
+            p=dict(self.initial,requestId=rid(),draftVersion=first['requestId'])
+            try:
+                return self.db.write('barista',action,p)
+            except Problem as error:
+                return error.status
+        with ThreadPoolExecutor(4) as pool:
+            attempts=list(pool.map(race,['saveDraft','create']*2))
+        self.assertEqual(attempts.count(409),3)
+        winner=next(r for r in attempts if r!=409)
+        state=self.db.read('barista')
+        self.assertEqual(state['morningDraft'],winner.get('morningDraft'))
+        self.assertEqual(state['orders'],[winner,self.o] if 'id' in winner else [self.o])
+    def test_autosaves_only_keep_one_draft_and_a_start_receipt(self):
+        version=None
+        for qty in range(1,16):
+            p=dict(requestId=rid(),draftVersion=version,items=[line(qty)])
+            version=self.db.write('barista','saveDraft',p)['morningDraft']['version']
+        with sqlite3.connect(self.db.path) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM morning_drafts').fetchone()[0],1)
+            self.assertEqual(db.execute('SELECT count(*) FROM receipts WHERE order_id IS NULL').fetchone()[0],1)
     def test_increase_before_departure(self):
         self.short()
         self.do('correct',items=[line(7)])

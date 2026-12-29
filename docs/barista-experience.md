@@ -73,7 +73,16 @@ Use `bundle(initial_role='barista')` in `tools/build_offline_preview.py` for a
 standalone rehearsal. To create the separate shared test build, use
 `tools/build_shared_pilot.py`. Both accept an optional private horizontal JPEG
 wordmark. Keep generated files and private artwork outside the public tree.
-The server assigns the current Anchorage date and accepts new orders until
-9 AM local time. The two-hour grace period stays off the barista screens.
-Corrections retain the original date. Previously accepted receipts can be
-retrieved after closing. The driver sample uses a fixed morning timestamp.
+Keep the 7 AM reminder on the form. The server accepts new orders before
+3 PM Anchorage time. Starting at 3 PM, the shop's baristas can save quantities
+and notes for the next morning. The editor autosaves changes and confirms a
+save before leaving. A submission that reaches the server after closing also
+becomes a draft. Drivers and managers see only submitted orders.
+
+On the next local day, open Resume morning draft, check the items, identify
+the opener and submit explicitly. The server clears the matching draft when
+it accepts the order. A stale phone must reload the latest draft before
+replacing or submitting it. Corrections keep the original date and remain
+available after closing. Previously accepted receipts remain retrievable.
+The offline demo keeps data only until reload. Use a shared test backend
+for a handoff between phones. The driver sample uses a fixed morning time.

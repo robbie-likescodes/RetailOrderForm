@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
+const {randomUUID} = require('node:crypto');
 const {readFileSync} = require('node:fs');
 const {resolve} = require('node:path');
 const root = resolve(__dirname,'../..');
@@ -36,7 +37,7 @@ function node() {
     closest(){return null},getBoundingClientRect(){return {top:0,bottom:0,height:0}},
     scrollIntoView(){},matches(){return false}};
 }
-async function fixture({orders=[],staff=[person],products=catalog,send,officeRequests,
+async function fixture({orders=[],staff=[person],products=catalog,send,officeRequests,server={},timers,
   clock=()=> '2026-12-28T15:00:00Z'}={}) {
   const container=node(), parts=new Map(), storage=new Map(), calls=[], messages=[];
   const doc={activeElement:null,createElement:()=>node(),addEventListener(){}};
@@ -46,17 +47,16 @@ async function fixture({orders=[],staff=[person],products=catalog,send,officeReq
     return parts.get(k);
   };
   container.querySelectorAll=()=>[];
-  let data={shop:'Lake Otis',shops:['Lake Otis'],products,staff,orders};
+  let data={shop:'Lake Otis',shops:['Lake Otis'],products,staff,orders,...server};
   const localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
   const escape = v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  let sequence=0;
   const ctx=vm.createContext({document:doc,localStorage,Intl,scrollY:0,
     Date:class extends Date { constructor(...args) { super(...(args.length ? args : [clock()])); } },
     scrollTo(x,y){ctx.scrollY=typeof x==='object'?x.top:y},
     requestAnimationFrame(fn){fn();return 1},cancelAnimationFrame(){},
-    matchMedia:()=>({matches:true}),setTimeout,clearTimeout,
+    matchMedia:()=>({matches:true}),setTimeout,clearTimeout,...timers,
     Portal:{el:container,officeRequests,esc:escape,time:()=> 'Dec 28, 9:00 AM',day:()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Anchorage'}).format(new Date(clock())),
-      id:()=> 'unique-test-retry-'+(++sequence),
+      id:randomUUID,
       read: async()=>JSON.parse(JSON.stringify(data)),
       send:async(a,p)=>{calls.push(JSON.parse(JSON.stringify({a,p})));if(send)return send(a,p,calls);return makeOrder()},
       toast:s=>messages.push(s)},confirm:()=>true});
@@ -420,8 +420,9 @@ test('each approved product can be found and selected using its name',async()=>{
   }
 });
 
-test('new orders always show the same-day reminder and accept orders through the grace period',async()=>{
-  for (const clock of ['2026-12-28T15:59:59Z','2026-12-28T16:00:00Z','2026-07-01T16:59:59Z']) {
+test('new orders keep the 7 AM reminder and accept submissions through 2:59:59 PM Anchorage time',async()=>{
+  for (const clock of ['2026-12-28T15:59:59Z','2026-12-28T16:00:00Z','2026-12-28T18:00:00Z',
+    '2026-12-28T23:59:59Z','2026-07-01T22:59:59Z']) {
     const f=await fixture({clock:()=>clock});
     await f.ui.open('new');
     assert.match(f.container.innerHTML,/Same day delivery/);
@@ -432,31 +433,183 @@ test('new orders always show the same-day reminder and accept orders through the
     assert.match(f.container.innerHTML,/Submit order/);
     assert.doesNotMatch(f.container.innerHTML,/9 AM|closed for today/);
     await f.click('submit');
+    assert.equal(f.calls[0].a,'create');
     assert.equal(f.calls[0].p.date,clock.slice(0,10));
   }
 });
-test('a review left open at close keeps the unsent draft and corrections still work',async()=>{
-  let now='2026-12-28T17:59:59Z';
-  const f=await fixture({orders:[makeOrder()],clock:()=>now});
+function draftResponse({requestId,items,notes},forDate='2026-12-29') {
+  return {draftSaved:true,morningDraft:{version:requestId,forDate,notes,
+    items:items.map(line=>({...catalog.find(p=>p.id===line.id),...line}))}};
+}
+function draftTimers() {
+  const tasks=new Map();
+  let id=0;
+  return {
+    timers:{setTimeout(fn,ms){tasks.set(++id,{fn,ms});return id},clearTimeout(key){tasks.delete(key)}},
+    async pauseTyping() {
+      for(const [key,{fn,ms}] of [...tasks]) if(ms<=1000 && tasks.delete(key)) fn();
+      await new Promise(setImmediate);
+    }
+  };
+}
+test('after-hours autosave combines rapid edits and serializes changes during a slow save',async()=>{
+  const {timers,pauseTyping}=draftTimers();
+  let finish;
+  const slow=new Promise(resolve=>{finish=resolve});
+  const f=await fixture({timers,clock:()=> '2026-12-29T02:00:00Z',send:async(_,p,calls)=>{
+    if(calls.length===1) await slow;
+    return draftResponse(p);
+  }});
+  await f.click('new');
+  f.ui.change(f.article('7'),1,true);
+  f.ui.change(f.article('7'),3,true);
+  await f.field('orderNotes','First');
+  assert.equal(f.calls.length,0);
+  await pauseTyping();
+  assert.deepEqual(f.calls.map(c=>c.a),['saveDraft']);
+  assert.deepEqual(f.calls[0].p.items,[{id:'7',qty:3}]);
+  assert.equal(f.calls[0].p.notes,'First');
+  f.ui.change(f.article('7'),5,true);
+  await f.field('orderNotes','Updated');
+  await pauseTyping();
+  assert.equal(f.calls.length,1);
+  finish();
+  await new Promise(setImmediate);
+  assert.deepEqual(f.calls.map(c=>c.a),['saveDraft','saveDraft']);
+  assert.equal(f.calls[1].p.draftVersion,f.calls[0].p.requestId);
+  assert.deepEqual(f.calls[1].p.items,[{id:'7',qty:5}]);
+  assert.equal(f.calls[1].p.notes,'Updated');
+  assert.equal(f.ui.state().draft.draftVersion,f.calls[1].p.requestId);
+});
+test('a stale saved copy on the closing phone cannot replace or resurrect a shared draft',async()=>{
+  let now='2026-12-29T02:00:00Z';
+  const {timers,pauseTyping}=draftTimers();
+  const f=await fixture({timers,clock:()=>now,send:(_,p)=>draftResponse(p)});
+  await f.click('new');
+  f.ui.change(f.article('7'),3,true);
+  await pauseTyping();
+  assert.equal(f.calls.length,1);
+  assert([...f.storage.keys()].some(k=>k.endsWith('.draft')));
+  now='2026-12-29T15:00:00Z';
+  const {morningDraft}=draftResponse({requestId:'other-device-draft',items:[{id:'7',qty:8}],notes:'Updated overnight'});
+  f.setData({morningDraft});
+  await f.ui.open('new');
+  assert.equal(f.ui.state().draft.qty['7'],8);
+  assert.equal(f.ui.state().draft.notes,'Updated overnight');
+  f.setData({morningDraft:null});
+  await f.ui.open('new');
+  assert.equal(Object.keys(f.ui.state().draft.qty).length,0);
+  assert.equal(f.ui.state().draft.notes,'');
+  assert.equal(f.calls.length,1);
+});
+test('a review left open at 3 PM saves a morning draft and corrections still work',async()=>{
+  let now='2026-12-28T23:59:59Z';
+  const f=await fixture({orders:[makeOrder()],clock:()=>now,
+    send:(action,p)=>action==='saveDraft'?draftResponse(p):makeOrder()});
   await f.ui.open('new');
   f.ui.change(f.article('7'),2,true);
   await f.click('review');
-  now='2026-12-28T18:00:00Z';
+  assert.match(f.container.innerHTML,/Submit order/);
+  now='2026-12-29T00:00:00Z';
   await f.click('submit');
-  assert.equal(f.calls.length,0);
-  assert.match(f.container.innerHTML,/Keep draft/);
+  if (f.container.innerHTML.includes('data-op="save-morning"')) await f.click('save-morning');
+  assert.deepEqual(f.calls.map(c=>c.a),['saveDraft']);
+  assert.deepEqual(f.calls[0].p.items,[{id:'7',qty:2}]);
   assert.doesNotMatch(f.container.innerHTML,/9 AM|Submit order/);
-  await f.click('home');
-  assert.match(f.container.innerHTML,/Resume draft/);
   await f.ui.open('correct');
   f.ui.change(f.article('7'),5,true);
   await f.click('review');
   await f.click('submit');
-  assert.equal(f.calls[0].a,'correct');
-  assert(!('date' in f.calls[0].p));
+  assert.deepEqual(f.calls.map(c=>c.a),['saveDraft','correct']);
+  assert(!('date' in f.calls[1].p));
+});
+test('a receipt left open past 3 PM never puts a submitted order back into drafts',async()=>{
+  let now='2026-12-28T23:59:59Z';
+  const f=await fixture({clock:()=>now,send:(action,p)=>action==='saveDraft'?draftResponse(p):makeOrder()});
+  await f.click('new');
+  f.ui.change(f.article('7'),6,true);
+  await f.click('review');
+  await f.click('submit');
+  assert.equal(f.ui.state().view,'saved');
+  now='2026-12-29T00:00:00Z';
+  await f.click('home');
+  assert.deepEqual(f.calls.map(c=>c.a),['create']);
+  assert(![...f.storage.keys()].some(k=>k.endsWith('.draft')));
+});
+test('changes to a resumed draft survive a review that crosses 3 PM',async()=>{
+  let now='2026-12-28T23:59:59Z';
+  const {morningDraft}=draftResponse({requestId:'closing-phone-id',items:[{id:'7',qty:3}],notes:'First'},'2026-12-28');
+  const f=await fixture({clock:()=>now,server:{morningDraft},send:(_,p)=>draftResponse(p)});
+  await f.click('new');
+  f.ui.change(f.article('7'),5,true);
+  await f.field('orderNotes','Updated');
+  await f.click('review');
+  now='2026-12-29T00:00:00Z';
+  await f.click('submit');
+  assert.deepEqual(f.calls.map(c=>c.a),['saveDraft']);
+  assert.equal(f.calls[0].p.draftVersion,morningDraft.version);
+  assert.deepEqual(f.calls[0].p.items,[{id:'7',qty:5}]);
+  assert.equal(f.calls[0].p.notes,'Updated');
+});
+test('at 3 PM in summer, another phone can recover quantities and notes without auto-submitting',async()=>{
+  const close=await fixture({clock:()=> '2026-07-01T23:00:00Z',staff:[person,'Evening'],
+    send:(_,p)=>draftResponse(p,'2026-07-02')});
+  await close.click('new');
+  close.ui.change(close.article('7'),2,true);
+  await close.field('orderNotes','Please bring extra ice.');
+  await close.click('review');
+  assert.match(close.container.innerHTML,/data-op="save-morning"/);
+  assert.doesNotMatch(close.container.innerHTML,/Submit order/);
+  await close.click('save-morning');
+  assert.deepEqual(close.calls.map(c=>c.a),['saveDraft']);
+  const payload=close.calls[0].p;
+  assert.equal(payload.draftVersion,null);
+  assert(payload.requestId);
+  assert(!('staff' in payload));
+  assert(!('date' in payload));
+  assert.deepEqual(payload.items,[{id:'7',qty:2}]);
+  assert.equal(payload.notes,'Please bring extra ice.');
+
+  // Fresh device, no shared localStorage. Only the shop's server response is carried over.
+  const {morningDraft}=draftResponse(payload,'2026-07-02');
+  const open=await fixture({clock:()=> '2026-07-02T14:30:00Z',staff:[person,'Opener'],
+    server:{orderDate:'2026-07-02',orderingClosed:false,morningDraft}});
+  assert.match(open.container.innerHTML,/draft/i);
+  await open.click('new');
+  const {draft}=open.ui.state();
+  assert.equal(draft.qty['7'],2);
+  assert.equal(draft.notes,payload.notes);
+  assert.equal(draft.date,'2026-07-02');
+  assert.equal(draft.staff,'');
+  await open.field('staff','Opener','change');
+  await open.click('review');
+  assert.match(open.container.innerHTML,/Submit order/);
+  assert.equal(open.calls.length,0);
+  await open.click('submit');
+  assert.deepEqual(open.calls.map(c=>c.a),['create']);
+  const order=open.calls[0].p;
+  assert.notEqual(order.requestId,morningDraft.version);
+  assert.equal(order.draftVersion,morningDraft.version);
+  assert.equal(order.staff,'Opener');
+  assert.equal(order.date,'2026-07-02');
+  assert.deepEqual(order.items,payload.items);
+  assert.equal(order.notes,payload.notes);
+});
+test('a create that reaches the server after 3 PM is a draft, never a receipt or a pending retry',async()=>{
+  const f=await fixture({clock:()=> '2026-12-28T23:59:59Z',send:(_,p)=>draftResponse(p)});
+  await f.click('new');
+  f.ui.change(f.article('7'),2,true);
+  await f.click('review');
+  await f.click('submit');
+  assert.deepEqual(f.calls.map(c=>c.a),['create']);
+  assert(!f.ui.state().pending);
+  assert(!f.ui.state().receipt);
+  assert(![...f.storage.keys()].some(k=>k.endsWith('.pending')));
+  assert.doesNotMatch(f.container.innerHTML,/Order saved|Confirmation pending/);
+  assert.match(f.container.innerHTML,/draft|morning/i);
 });
 test('old picker dates and yesterday’s drafts cannot determine delivery',async()=>{
-  let now='2026-12-29T08:59:59Z';
+  let now='2026-12-28T23:59:59Z';
   const f=await fixture({clock:()=>now});
   await f.ui.open('new');
   f.ui.change(f.article('7'),2,true);

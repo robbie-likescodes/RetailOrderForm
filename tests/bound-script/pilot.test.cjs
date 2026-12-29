@@ -149,10 +149,10 @@ test('owner-only Google rehearsal verifies the full handoff and removes only its
   assert.deepEqual([...props],before);
   assert.equal(call('manager').data.orders.length,1);
 });
-test('the server assigns the Anchorage delivery date and rejects other dates, including stale drafts',()=>{
+test('the server assigns the Anchorage delivery date and rejects other dates, including stale requests',()=>{
   const {flags,call,create,props}=fixture();
   flags.now='2026-12-29T08:59:59Z'; // Dec 28, 11:59:59 PM AKST.
-  assert.equal(call('barista','create',create).status,400);
+  assert.equal(call('barista','create',{...create,date:'2026-12-29'}).status,400);
   flags.now='2026-12-29T09:00:00Z'; // Start of the next local day.
   for(const date of ['2026-12-28','2026-12-30','not-a-date',null]){
     const response=call('barista','create',{...create,date});
@@ -173,12 +173,75 @@ test('the Apps Script fallback requests the local date and 24-hour clock when In
     assert.equal(zone,'America/Anchorage');
     assert.equal(pattern,'yyyy-MM-dd HH');
     assert.equal(instant.toISOString(),flags.now);
-    return flags.now==='2026-12-28T17:59:59.000Z' ? '2026-12-28 08' : '2026-12-28 09';
+    return flags.now==='2026-12-28T23:59:59.000Z' ? '2026-12-28 14' : '2026-12-28 15';
   };
-  flags.now='2026-12-28T17:59:59.000Z';
+  flags.now='2026-12-28T23:59:59.000Z';
   assert.equal(call('barista','create',create).ok,true);
-  flags.now='2026-12-28T18:00:00.000Z';
-  assert.equal(call('barista','create',{...create,requestId:randomUUID()}).status,400);
+  flags.now='2026-12-29T00:00:00.000Z';
+  const result=call('barista','create',{...create,requestId:randomUUID()});
+  assert.equal(result.data.draftSaved,true);
+  assert.equal(result.data.morningDraft.forDate,'2026-12-29');
+  assert.equal(call('driver').data.orders.length,1);
+});
+test('a draft accepts notes alone and validates current Lake Otis products without staff attribution',()=>{
+  const {ctx,call,flags,tabs,create}=fixture();
+  flags.now='2026-12-29T01:00:00Z';
+  const save=payload=>call('barista','saveDraft',payload);
+  const payload={requestId:randomUUID(),items:[],notes:'Check milk count',draftVersion:null};
+  const first=save(payload).data;
+  assert.equal(first.draftSaved,true);
+  assert.equal(first.morningDraft.items.length,0);
+  assert.equal(first.morningDraft.notes,payload.notes);
+  assert.equal(first.morningDraft.forDate,'2026-12-29');
+  assert.deepEqual(save(payload).data,first);
+  const next={...payload,requestId:randomUUID(),items:create.items,draftVersion:payload.requestId};
+  for (const extra of [
+    {staff:'Shift Lead'},{date:'2026-12-29'},{notes:42},{notes:'x'.repeat(401)},
+    {items:null},{items:[{id:'7',qty:1,name:'Forged'}]},{items:[...create.items,...create.items]},
+    ...[0,-1,0.5,10000,'2'].map(qty=>({items:[{id:'7',qty}]}))
+  ]) assert.equal(save({...next,...extra}).status,400);
+  assert.equal(save({...next,shop:'Boniface'}).status,403);
+  assert.equal(save({...next,items:[{id:'unknown',qty:1}]}).status,409);
+  assert.equal(call('barista','create',{...create,draftVersion:payload.requestId,items:[]}).status,400);
+  const current=save(next).data.morningDraft;
+  assert.equal(current.items[0].name,'Ice');
+  assert.equal(current.items[0].qty,6);
+  assert.equal(current.items[0].picked,undefined);
+  tabs.Products.find(r=>r[0]==='7')[6]='FALSE';
+  flags.now='2026-12-29T16:00:00Z';
+  assert.equal(call('barista','create',{...create,date:'2026-12-29',draftVersion:current.version}).status,409);
+  assert.deepEqual(call('barista').data.morningDraft,current);
+  assert.equal(call('driver').data.orders.length,0);
+  const storage=ctx.pilotStorage_(ctx.PropertiesService.getUserProperties(),'lake.rehearsal.v1.');
+  assert.equal(storage.load().receipts.length,1);
+});
+test('autosaves replace the latest receipt, stale writes and retries cannot restore a cleared draft',()=>{
+  const {ctx,call,flags}=fixture();
+  flags.now='2026-12-29T02:00:00Z';
+  const save=p=>call('barista','saveDraft',p);
+  const edits=[];
+  for (let qty=1;qty<=10;qty++) {
+    const p={requestId:randomUUID(),draftVersion:edits.at(-1)?.requestId || null,items:[{id:'7',qty}]};
+    edits.push(p);
+    const result=save(p).data;
+    assert.equal(result.morningDraft.version,p.requestId);
+    assert.deepEqual(save(p).data,result);
+    assert.equal(save({...p,notes:'reused'}).status,409);
+  }
+  const storage=ctx.pilotStorage_(ctx.PropertiesService.getUserProperties(),'lake.rehearsal.v1.');
+  assert.equal(storage.load().receipts.length,1);
+  const clear={requestId:randomUUID(),draftVersion:edits.at(-1).requestId,items:[],notes:' '};
+  assert.equal(save({...clear,draftVersion:null}).status,409);
+  assert.equal(save({...clear,draftVersion:edits[3].requestId}).status,409);
+  assert.equal(save(clear).data.morningDraft,null);
+  assert.equal(save(clear).data.morningDraft,null);
+  flags.now='2026-12-29T16:00:00Z';
+  for (const p of edits) assert.equal(save(p).status,409);
+  assert.equal(call('barista').data.morningDraft,null);
+  const newDraft={...edits[0],requestId:randomUUID()};
+  assert.equal(save(newDraft).data.draftSaved,true);
+  assert.equal(save(clear).status,409);
+  assert.equal(call('barista').data.morningDraft.version,newDraft.requestId);
 });
 test('access, catalog validation, role and shop restrictions precede changes',()=>{
   const {call,flags,create,tabs,props}=fixture();

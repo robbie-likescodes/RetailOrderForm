@@ -48,14 +48,92 @@
   const get = name => {
     try { return JSON.parse(localStorage.getItem(storageKey(name))); } catch { return null; }
   };
-  function saveDraft() {
+  let draftTimer, syncing, lastClock, syncError = '';
+  function remember() {
     try { localStorage.setItem(storageKey(draftKey()), JSON.stringify(draft)); }
     catch { Portal.toast('This draft could not be saved on the device. Keep this page open.'); }
+  }
+  function morningCopy() {
+    const local = get('draft'), shared = data.morningDraft;
+    // Pending changes belong to this device. Never replace them silently.
+    if (local?.unsynced || local?.attempt) return local;
+    if (!shared) return local?.draftVersion ? null : local;
+    if (local?.draftVersion === shared.version && local.date === Portal.day()) return local;
+    return {
+      staff:'', notes:shared.notes, date:Portal.day(), draftVersion:shared.version,
+      qty:Object.fromEntries(shared.items.map(p=>[p.id,p.qty])),
+      saved:Object.fromEntries(shared.items.map(p=>[p.id,p]))
+    };
+  }
+  const hasChanges = () => ids().length || draft.notes.trim() || draft.draftVersion;
+  function syncText() {
+    if (syncError) return syncError;
+    if (draft.unsynced || draft.attempt) return 'Saving for morning…';
+    if (draft.draftVersion) return Portal.temporary ? 'Practice draft saved until reload.' : 'Saved for the morning shift.';
+    return 'Add items for the morning shift. Nothing sends automatically.';
+  }
+  function updateStatus() {
+    const status = el.querySelector('#draftStatus');
+    if (status) status.textContent = syncText();
+    const retry = el.querySelector('#reloadDraft');
+    if (retry) retry.hidden = !syncError;
+  }
+  function saveDraft() {
+    if (!prior()) draft.localChanges = true;
+    if (!prior() && closed()) {
+      draft.unsynced = true;
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(backgroundSave, 450);
+      updateStatus();
+    }
+    remember();
+  }
+  function backgroundSave() {
+    flushDraft().catch(e => Portal.toast(e.message));
+  }
+  async function flushDraft() {
+    clearTimeout(draftTimer);
+    if (syncing) return syncing;
+    if (!draft || prior() || (!draft.unsynced && !draft.attempt)) return;
+    syncing = uploadChanges();
+    try { await syncing; }
+    finally { syncing = null; }
+  }
+  async function uploadChanges() {
+    syncError = '';
+    try {
+      while (draft.unsynced || draft.attempt) {
+        if (!draft.attempt) {
+          if (stale.size) throw Error('Review changed products before saving.');
+          draft.attempt = {requestId:Portal.id(),draftVersion:draft.draftVersion || null,
+            items:ids().map(id=>({id,qty:qty(id)})),notes:draft.notes};
+          draft.unsynced = false;
+          remember();
+        }
+        const result = await Portal.send('saveDraft',draft.attempt);
+        if (!result?.draftSaved) throw Error('Draft save was not confirmed.');
+        data.morningDraft = result.morningDraft;
+        draft.draftVersion = data.morningDraft?.version || null;
+        if (!draft.unsynced) delete draft.localChanges;
+        delete draft.attempt;
+        if (!draft.unsynced && !data.morningDraft) localStorage.removeItem(storageKey('draft'));
+        else remember();
+      }
+    } catch (error) {
+      // A missing response may still have committed. Retry the identical request.
+      if (error.status && error.status < 500) delete draft.attempt;
+      draft.unsynced = true;
+      remember();
+      syncError = error.status === 409 ? 'Another phone changed this draft. Review the latest copy.' :
+        'Save unconfirmed. Keep this page open and retry.';
+      throw error;
+    } finally { updateStatus(); }
   }
   async function load() {
     const result = await Portal.read();
     if (data && data.shop !== result.shop) throw new Error('Shop changed. Reopen your own shop link.');
     data = result;
+    lastClock = clockState();
     products = new Map(data.products.map(p => [p.id, p]));
     // Orders arrive newest first. Never skip an open or filled order to
     // resurrect an older shortage. An unrecorded delivery is not zero.
@@ -103,12 +181,16 @@
   const deadline = 'Orders must be in by 7 AM.';
   // Only a display hint. The server checks its own local time on each new order.
   const shopHour = new Intl.DateTimeFormat('en-GB',{timeZone:'America/Anchorage',hour:'2-digit',hourCycle:'h23'});
-  const closed = () => Number(shopHour.format(new Date())) >= 9;
+  const deviceClosed = () => Number(shopHour.format(Portal.now?.() || new Date())) >= 15;
+  const clockState = () => Portal.day() + '/' + deviceClosed();
+  const closed = () => lastClock === clockState() && typeof data?.orderingClosed === 'boolean' ?
+    data.orderingClosed : deviceClosed();
+  const nextDay = () => new Date(Date.parse(Portal.day()+'T00:00:00Z') + 86400000).toISOString().slice(0,10);
   function home(message = '') {
     view = 'home';
     draft = null;
     receipt = null;
-    const o = latest(), stored = get('draft');
+    const o = latest(), stored = morningCopy();
     const previous = o && get('revision.' + o.id);
     const existing = o && !o.completedAt && o.date === Portal.day();
     const action = (op, title, desc, path, primary, id) =>
@@ -116,12 +198,15 @@
         <span class="ba-symbol">${icon(path)}</span><span><b>${esc(title)}</b><small>${esc(desc)}</small></span>
         <span class="ba-arrow" aria-hidden="true"></span></button>`;
     const draftCount = stored && Object.values(stored.qty).filter(n=>n>0).length;
-    const create = action('new', stored ? 'Resume draft' : 'New order', stored ?
-      itemCount(draftCount) + ' · Unsent' :
-      deliveryTitle+' · Due by 7 AM', 'M12 5v14 M5 12h14', !existing || !!stored, 'newOrder');
+    const title = stored ? (stored.draftVersion ? 'Resume morning draft' : 'Resume draft') :
+      closed() ? 'Prepare morning draft' : 'New order';
+    const create = action('new', title, stored ?
+      itemCount(draftCount) + (stored.unsynced || stored.attempt ? ' · Save unconfirmed' : ' · Unsent') :
+      closed() ? 'For ' + dateShort(nextDay()) : deliveryTitle+' · Due by 7 AM',
+      'M12 5v14 M5 12h14', closed() || !existing || !!stored, 'newOrder');
     const correct = o?.completedAt ? '' : action('correct', previous ? 'Resume corrections' : 'Edit last order',
       previous ? 'Review unsent changes' : o ? 'Change quantities or add items' : 'Available after your first order',
-      'M14 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6 M10 14l1-4 7-7 3 3-7 7z', existing && !stored,'correctOrder');
+      'M14 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6 M10 14l1-4 7-7 3 3-7 7z', existing && !stored && !closed(),'correctOrder');
     const summary = o ? `<div class="ba-card ba-pad ba-home-summary">
       <div class="ba-order-heading"><h2>${existing ? 'Today’s order' : 'Last order'}</h2>${status(o)}</div>
       <div class="ba-summary-meta">${esc(dateShort(o.date))} · ${itemCount(o.lines.filter(l=>l.qty>0).length)} · ${esc(o.staff)}</div>
@@ -130,8 +215,9 @@
       <div class="ba-home-intro">${header(data.shop, false)}
         <p class="ba-sub">${esc(dateText(Portal.day()))}</p></div>
       ${warn(message)}
-      ${closed() ? '<p class="ba-sub">New orders are closed for today. You can still prepare a draft.</p>' : ''}
-      ${existing && !stored ? correct + create : create + correct}
+      ${closed() ? '<p class="ba-sub">New orders are closed for today. The morning shift can review and submit your draft.</p>' :
+        stored?.draftVersion ? '<p class="ba-sub">Your shift has a draft ready. Check quantities and submit when ready.</p>' : ''}
+      ${existing && !stored && !closed() ? correct + create : create + correct}
       ${stored ? button('discard','Start fresh instead','ba-link') : ''}
       ${summary}
     </section>`);
@@ -190,6 +276,7 @@
     const anchor = preserve && el.querySelector('#refreshBtn')?.getBoundingClientRect().top;
     const opened = preserve ? Array.from(el.querySelectorAll('.ba-history details[open]'),d=>d.dataset.revision) : [];
     view = 'saved';
+    draft = null;
     receipt = o;
     const title = o.completedAt ? 'Delivery closed' : justSaved ? (o.revision > 1 ? 'Correction saved' : 'Order saved') : 'Order status';
     const latestOrder = latest()?.id === o.id;
@@ -210,10 +297,14 @@
   }
   function start(order, fresh = false) {
     if (order?.completedAt) return saved(order);
-    const resume = !fresh && get(order ? 'revision.' + order.id : 'draft');
+    const resume = !fresh && (order ? get('revision.' + order.id) : morningCopy());
+    syncError = '';
     draft = resume || { staff: '', date: order?.date || Portal.day(), notes: '', order, qty: {}, saved: {} };
     // Legacy drafts could contain a selected future date. Keep their products.
-    if (resume) draft.date = order?.date || Portal.day();
+    if (resume) {
+      if (!order && draft.date !== Portal.day()) draft.staff = '';
+      draft.date = order?.date || Portal.day();
+    }
     if (!resume && order) for (const l of order.lines) {
       draft.qty[l.id] = l.qty;
       draft.saved[l.id] = products.get(l.id) || l;
@@ -233,6 +324,8 @@
     if (resume && !order && ids().length) category = '_basket';
     checkApproval();
     edit();
+    if (!order && (draft.attempt || draft.unsynced)) backgroundSave();
+    else if (!order && closed() && (!draft.draftVersion || draft.localChanges) && hasChanges()) saveDraft();
   }
   function reconcile(o) {
     // Retain changed totals, update untouched lines and surface competing edits.
@@ -371,9 +464,10 @@
     const person = icon('M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1');
     return `<section class="ba-form" aria-label="Order details">
       <div class="ba-fields">
-        <div class="ba-field ${identity ? 'ba-fixed' : ''}">${person}<span><small>${prior() ? 'Corrected by' : 'Placed by'}</small><span id="staffName">${esc(draft.staff || 'Select staff')}</span></span>
+        ${!prior() && closed() ? '<div class="ba-field ba-fixed"><span><small>Draft for</small>'+esc(dateShort(nextDay()))+'</span></div>' :
+        `<div class="ba-field ${identity ? 'ba-fixed' : ''}">${person}<span><small>${prior() ? 'Corrected by' : 'Placed by'}</small><span id="staffName">${esc(draft.staff || 'Select staff')}</span></span>
           ${identity ? '' : `<select id="staff" required aria-label="${prior() ? 'Corrected by' : 'Placed by'}"><option value="">Select staff</option>${staff}</select>`}
-        </div>
+        </div>`}
         <div class="ba-field ba-fixed ba-delivery"><span>${prior() ?
           '<small>Original delivery</small>'+esc(dateShort(prior().date)) :
           deliveryTitle+'<small>'+deadline+'</small>'}</span></div>
@@ -385,11 +479,14 @@
   }
   const late = () => prior()?.departedAt ?
     warn('The driver left at ' + time(prior().departedAt) + '. Additions may miss this delivery.') : '';
+  const draftStatus = () => prior() || (!closed() && !syncError && !draft.unsynced) ? '' :
+    `<div class="ba-notice"><span role="status" id="draftStatus">${esc(syncText())}</span>
+      <button class="ba-link" type="button" id="reloadDraft" data-op="reload-morning" ${syncError ? '' : 'hidden'}>Load latest draft</button></div>`;
   function edit(top = true) {
     view = 'edit';
     const cats = [...new Set(data.products.map(p => p.category))];
-    paint(`${header(prior() ? 'Order corrections' : 'New order')}
-      ${late()}${warn(notice)}
+    paint(`${header(prior() ? 'Order corrections' : closed() ? 'Morning draft' : 'New order')}
+      ${late()}${warn(notice)}${draftStatus()}
       ${stale.size ? '<div data-stale-note>'+warn('Some products changed. Check the marked items in your order.')+'</div>' : ''}
       ${reorderPanel()}
       ${newItemsPanel()}
@@ -764,10 +861,11 @@
   }
   function dock(keepDraft = false) {
     const review = view === 'review';
-    const text = review ? (prior() ? 'Save correction' : 'Submit order') : (prior() ? 'Preview changes' : 'Review order');
+    const text = review ? (prior() ? 'Save correction' : 'Submit order') :
+      (prior() ? 'Preview changes' : closed() ? 'Review draft' : 'Review order');
     return `<div class="ba-dock${review && prior()?.departedAt ? ' ba-after-warning' : ''}"><div class="ba-error" role="alert" id="formError"></div>
       <div class="ba-row"><div id="count" class="ba-count" aria-live="polite"></div>
-        ${keepDraft ? button('home','Keep draft','ba-primary') :
+        ${keepDraft ? button('save-morning','Save for morning','ba-primary') :
           button(review ? 'submit' : 'review', text,'ba-primary', review ? 'submitBtn' : 'reviewBtn')}
       </div></div>`;
   }
@@ -776,14 +874,13 @@
     if (!prior()) draft.date=Portal.day();
     const keepDraft=!prior() && closed();
     const list = (prior() ? changed() : ids()).map(product);
-    paint(`${header(prior() ? 'Preview changes' : 'Review order')}
+    paint(`${header(prior() ? 'Preview changes' : keepDraft ? 'Review draft' : 'Review order')}
       ${prior()?.departedAt ? '<div class="ba-notice ba-warn">Driver left at '+esc(time(prior().departedAt))+'.</div>' : ''}
       <div class="ba-card ba-pad ba-review-meta">
-        <div class="ba-row"><div><b>${esc(draft.staff)}</b><small>${esc(dateText(draft.date))}</small></div>
+        <div class="ba-row"><div><b>${esc(keepDraft ? 'Morning shift' : draft.staff)}</b><small>${esc(dateText(keepDraft ? nextDay() : draft.date))}</small></div>
         ${button('back','Edit items','ba-link','editBtn')}</div>
         ${prior() ? '' : '<div class="ba-sub ba-delivery-summary"><b>'+deliveryTitle+'</b> <span>'+deadline+'</span></div>'}
-        ${keepDraft ? '<p class="ba-notice">Ordering is closed for today. '+
-          (Portal.temporary ? 'This practice draft lasts until you reload.' : 'Review this draft again in the morning.')+'</p>' : ''}
+        ${draftStatus()}
         ${draft.notes ? `<p class="ba-notice">${esc(draft.notes)}</p>` : ''}
       </div>
       <div class="ba-review-overview"><h2>${prior() ? 'Changed products' : 'Items in your order'}</h2>
@@ -799,10 +896,10 @@
       invalidQty().focus();
       return 'Check the marked quantity.';
     }
-    if (!data.staff.includes(draft.staff)) { el.querySelector('#staff')?.focus(); return 'Select a staff member.'; }
+    if ((prior() || !closed()) && !data.staff.includes(draft.staff)) { el.querySelector('#staff')?.focus(); return 'Select a staff member.'; }
     if (stale.size) return 'Resolve changed products under In order.';
     const size = ids().filter(id => qty(id)).length;
-    if (!size && !prior()) return 'Select at least one product.';
+    if (!size && !prior() && !(closed() && draft.notes.trim())) return 'Select at least one product.';
     if (size > 100) return 'This order has more than 100 lines. Reduce the selection before saving.';
     if (prior() && !changed().length) return 'Make a change before saving a correction.';
     if (view === 'review' && prior()?.departedAt && !el.querySelector('#lateConfirmed').checked) {
@@ -811,6 +908,7 @@
     return '';
   }
   async function refresh() {
+    await flushDraft();
     await load();
     if (view === 'saved') {
       const current = data.orders.find(o => o.id === receipt.id);
@@ -818,6 +916,15 @@
     }
     if (!draft) return home();
     notice = '';
+    if (!prior() && draft.date !== Portal.day()) {
+      draft.date = Portal.day();
+      draft.staff = '';
+    }
+    if (!prior() && (draft.draftVersion || null) !== (data.morningDraft?.version || null)) {
+      syncError = 'The morning draft changed on another device. Load the latest copy to continue.';
+      edit();
+      return;
+    }
     if (prior()) {
       const current = data.orders.find(o => o.id === prior().id);
       if (!current || current.id !== latest()?.id) return home('A newer order exists. Reopen corrections for the latest order.');
@@ -826,7 +933,7 @@
     }
     checkApproval();
     if (stale.size) { search = ''; filters = {}; page = 0; }
-    saveDraft();
+    remember();
     edit(false);
     if (notice || stale.size) window.scrollTo(0,0);
     else Portal.toast('Products refreshed. Your quantities are saved.');
@@ -854,6 +961,13 @@
       el.appendChild(dialog);dialog.showModal();
     });
   }
+  async function finishDraft() {
+    if (prior()) return;
+    if ((!draft.draftVersion || draft.localChanges) && !draft.attempt && !draft.unsynced) draft.unsynced = true;
+    await flushDraft();
+    home();
+    Portal.toast('Draft saved for morning. Review and submit it then.');
+  }
   async function submit() {
     if (!pending) {
       const existing = get('pending');
@@ -862,18 +976,21 @@
         draft = existing.draft;
         return retryScreen();
       }
+      if (!prior() && closed()) return finishDraft();
       if ((prior() ? changed() : ids()).some(id => qty(id) >= 100)
         && !await confirmAction('Check large quantities','At least one quantity is 100 or more. Make sure that is the total you intend to order.','Send order')) return;
-      if (!prior() && (draft.date!==Portal.day() || closed())) {
+      await flushDraft();
+      if (!prior() && closed()) return finishDraft();
+      if (!prior() && draft.date!==Portal.day()) {
         review();
-        if (!closed()) Portal.toast('The day changed. Review today’s order before submitting.');
+        Portal.toast('The day changed. Review today’s order before submitting.');
         return;
       }
       const payload = {
         requestId: Portal.id(), staff: draft.staff,
         items: (prior() ? changed() : ids()).map(id => ({id, qty: qty(id)})),
         ...(prior() ? { orderId: prior().id, version: prior().version, lateConfirmed: !!prior().departedAt } :
-          {date: draft.date, notes: draft.notes})
+          {date: draft.date, notes: draft.notes, ...(draft.draftVersion ? {draftVersion:draft.draftVersion} : {})})
       };
       const attempt = { action: prior() ? 'correct' : 'create', payload, draft };
       try { localStorage.setItem(storageKey('pending'), JSON.stringify(attempt)); }
@@ -883,6 +1000,14 @@
     let order;
     try {
       order = await Portal.send(pending.action, pending.payload);
+      if (pending.action === 'create' && order?.draftSaved) {
+        data.morningDraft = order.morningDraft;
+        data.orderingClosed = true;
+        pending = null;
+        localStorage.removeItem(storageKey('pending'));
+        localStorage.removeItem(storageKey('draft'));
+        return home('Ordering closed. Your draft is saved for the morning shift.');
+      }
       if (!order?.id || order.shop !== data.shop) throw new Error('Missing receipt');
     } catch (e) {
       if (!e.status || e.status >= 500) return retryScreen();
@@ -900,12 +1025,16 @@
     }
     localStorage.removeItem(storageKey('pending'));
     localStorage.removeItem(storageKey(draftKey()));
+    if (pending.action === 'create') data.morningDraft = null;
     pending = null;
     data.orders = [order,...data.orders.filter(o => o.id !== order.id)];
     saved(order, true);
   }
 
   async function open(orderMode = Portal.startNewOrder ? 'new' : undefined) {
+    if (draft && !pending && !prior() && closed() && (!draft.draftVersion || draft.localChanges) && hasChanges() && !draft.attempt)
+      draft.unsynced = true;
+    if (!pending) await flushDraft();
     const expected = orderMode === 'correct' ? (view === 'saved' ? receipt?.id : latest()?.id) : null;
     await load();
     pending = get('pending');
@@ -982,7 +1111,7 @@
     if (t.id === 'staff') {
       draft.staff = t.value;
       el.querySelector('#staffName').textContent = draft.staff || 'Select staff';
-      saveDraft();
+      remember();
       el.querySelector('#formError').textContent = '';
       return;
     }
@@ -1052,20 +1181,46 @@
     }
     if (['home','new','correct','status'].includes(op)) return run(() => open(op),b);
     if (op === 'back') { edit(false); window.scrollTo(0,editScroll); return; }
+    if (op === 'reload-morning') return run(async()=>{
+      if (!await confirmAction('Load latest draft?', 'Replace your unsent changes on this device with the store’s latest draft.', 'Load latest',true)) return;
+      clearTimeout(draftTimer);
+      if (syncing) await syncing.catch(()=>{});
+      await load();
+      localStorage.removeItem(storageKey('draft'));
+      start(null);
+    },b);
     if (op === 'discard') return run(async()=>{
-      if (!await confirmAction('Discard this draft?','This clears your unsent changes. Submitted orders stay as they are.','Discard draft',true)) return;
+      const shared = !prior() && data.morningDraft;
+      if (!await confirmAction('Discard this draft?', shared ? 'This clears the morning draft for everyone at this store.' : 'This clears your unsent changes. Submitted orders stay as they are.','Discard draft',true)) return;
+      if (shared) {
+        await Portal.send('saveDraft',{requestId:Portal.id(),draftVersion:shared.version,items:[],notes:''});
+        data.morningDraft = null;
+      }
       localStorage.removeItem(storageKey(draftKey()));
       return prior() ? home() : start(null, true);
     });
     if (op === 'refresh') return run(refresh,b,'Refreshing…');
     if (op === 'retry') return run(submit,b,'Checking…');
-    if (op === 'review' || op === 'submit') {
+    if (op === 'review' || op === 'submit' || op === 'save-morning') {
       const msg = validation();
       el.querySelector('#formError').textContent = msg;
       if (msg) return;
+      if (op === 'save-morning') return run(finishDraft,b,'Saving…');
       if (op === 'review') { editScroll = window.scrollY || 0; return review(); }
       return run(submit,b,'Sending…');
     }
   });
+  function checkClock() {
+    if (!data || pending || busy || prior() || view === 'saved' || lastClock === clockState()) return;
+    if (draft && closed() && hasChanges() && (!draft.draftVersion || draft.localChanges)) saveDraft();
+    if (draft && invalidQty()) return;
+    run(draft ? refresh : () => open('home'));
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if (document.hidden && !pending) backgroundSave();
+    else checkClock();
+  });
+  Portal.flushBeforeLeave = () => pending ? Promise.resolve() : flushDraft();
+  if (typeof setInterval === 'function') setInterval(checkClock, 15000);
   run(open);
 })();
