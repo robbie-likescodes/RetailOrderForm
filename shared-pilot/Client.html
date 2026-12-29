@@ -43,6 +43,7 @@ iframe{width:100%;flex:1;min-height:0;border:0}
   const status = document.getElementById('status');
   const retry = document.getElementById('retry');
   let session, frame, saving = false, persistent = false;
+  const driverDrafts = new Map();
   const rpc = (method,args) => new Promise((resolve,reject) => {
     const timeout = setTimeout(()=>reject(Error('Google did not confirm this request. Refresh or retry.')),45000);
     const done = callback => value => {clearTimeout(timeout);callback(value)};
@@ -73,6 +74,8 @@ iframe{width:100%;flex:1;min-height:0;border:0}
   }
   function closeSession(error) {
     frame?.remove(); frame=null; session=null;
+    driverDrafts.clear();
+    window.pilotDriverDrafts=null;
     window.pilotDrafts=null;
     nav.hidePopover?.(); nav.hidden=true; switcher.hidden=true;
     document.querySelector('main').hidden=false;
@@ -105,6 +108,7 @@ iframe{width:100%;flex:1;min-height:0;border:0}
     let timer;
     window.Portal={
       el:document.getElementById('app'),
+      driverDrafts:parent.pilotDriverDrafts,
       esc:v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
       id:()=>crypto.randomUUID(),
       day:()=>day.format(new Date()),time:iso=>iso?stamp.format(new Date(iso)):'—',
@@ -127,6 +131,7 @@ iframe{width:100%;flex:1;min-height:0;border:0}
       if(b.disabled)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
     }
     frame?.remove();
+    window.pilotDriverDrafts=role==='driver' ? driverDrafts : undefined;
     frame=document.createElement('iframe');
     frame.title='Lake Otis '+role;frame.dataset.role=role;
     const [css,code]=assets[role];

@@ -14,7 +14,7 @@ test('offline dialog opens blank or creates one six-item sample and keeps edits 
   const buttons = ['barista','driver','manager'].map(role=>({
     dataset:{role}, addEventListener(type,fn){ this[type]=fn; }, setAttribute(){}, removeAttribute(){}
   }));
-  function load() {
+  function load(hash='') {
     const sample = {addEventListener(type,fn){this[type]=fn;}};
     const element = () => ({
       addEventListener(){}, querySelectorAll:()=>[],
@@ -22,7 +22,7 @@ test('offline dialog opens blank or creates one six-item sample and keeps edits 
     });
     const elements = {sample, app:element(), notice:{}, 'role-style':{}};
     const ctx = {
-      clearTimeout, setTimeout, AbortController, scrollTo(){},
+      clearTimeout, setTimeout, AbortController, scrollTo(){}, location:{hash},
       document:{
         querySelector:()=>({querySelectorAll:()=>buttons}),querySelectorAll:()=>buttons,
         getElementById:key=>elements[key], createElement:element, addEventListener(){}
@@ -59,4 +59,16 @@ test('offline dialog opens blank or creates one six-item sample and keeps edits 
   const fresh=load();
   buttons[0].click();
   assert.equal((await fresh.ctx.Portal.read()).orders.length,0);
+  const direct=load('#driver');
+  await new Promise(setImmediate);
+  assert.match(direct.elements.app.innerHTML,/data-line="7"/);
+  assert.equal((await direct.ctx.Portal.read()).orders[0].lines.length,6);
+  const draftMap=direct.ctx.Portal.driverDrafts;
+  assert.ok(draftMap);
+  buttons[0].click();
+  assert.equal(direct.ctx.Portal.driverDrafts,undefined);
+  buttons[1].click();
+  await new Promise(setImmediate);
+  assert.equal(direct.ctx.Portal.driverDrafts,draftMap);
+  assert.equal((await direct.ctx.Portal.read()).orders.length,1);
 });

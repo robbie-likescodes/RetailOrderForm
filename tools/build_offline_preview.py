@@ -60,7 +60,9 @@ def bundle(initial_role=None, wordmark=None):
               'const styles=' + literal(styles) + ';\nconst apps={\n' + ',\n'.join(apps) + '\n};\n' + BRIDGE)
     if re.search(r'</script|https?://|\bfetch\(|google\.script|SpreadsheetApp|PropertiesService', script, re.I):
         raise ValueError('Review the offline bundle before sharing.')
-    return masthead(head, wordmark) + HOST + script + ('\nopen(' + literal(initial_role) + ');' if initial_role else '') + '\n})();\n</script></body></html>\n'
+    landing = 'open(' + literal(initial_role) + ');' if initial_role else ''
+    entry = 'if (window.location?.hash === "#driver") { loadSample(); open("driver"); } else { ' + landing + ' }'
+    return masthead(head, wordmark) + HOST + script + '\n' + entry + '\n})();\n</script></body></html>\n'
 
 
 CSS = """
@@ -94,6 +96,7 @@ BRIDGE = r"""
 let snapshot = '{"orders":[],"receipts":[]}';
 const storage = {load:()=>JSON.parse(snapshot), save:data=>{ snapshot=JSON.stringify(data); }};
 const drafts = new Map();
+const driverDrafts = new Map();
 const memory = {
   getItem:k=>drafts.get(k) ?? null,
   setItem:(k,v)=>drafts.set(k,v),
@@ -110,8 +113,8 @@ const stamp = new Intl.DateTimeFormat('en-US',{timeZone:'America/Anchorage',mont
 const today = () => day.format(new Date());
 const sample = {
   requestId:'lake-otis-sample',date:today(),staff:'Test Barista',
-  notes:'Practice run. Pick four bags of ice, mark two out of stock and review the shortage in Manager.',
-  items:[['18',2],['140',3],['295',1],['7',6],['8',2],['425',2]].map(([id,qty])=>({id,qty}))
+  notes:'Please put the ice in the freezer.',
+  items:[['7',6],['295',1],['18',2],['140',3],['8',2],['425',2]].map(([id,qty])=>({id,qty}))
 };
 const loadSample = () => request('barista','create',sample);
 const nav = document.querySelector('nav');
@@ -139,7 +142,8 @@ function open(role) {
   document.getElementById('app').replaceWith(el);
   window.scrollTo(0,0);
   window.Portal = {
-    el, temporary:true, id:makeId, day:today, time:iso=>iso?stamp.format(new Date(iso)):'—',
+    el, temporary:true, sampleOrder:loadSample, driverDrafts:role==='driver' ? driverDrafts : undefined,
+    id:makeId, day:today, time:iso=>iso?stamp.format(new Date(iso)):'—',
     esc:value=>String(value ?? '').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])),
     read:async()=>request(role), send:async(action,payload)=>request(role,action,payload),
     toast:text=>{
