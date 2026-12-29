@@ -196,6 +196,49 @@ class Scenarios(unittest.TestCase):
             self.assertRaises(Problem,self.db.write,'barista','create',dict(self.initial,requestId=rid()))
             if old is None:del p[key]
             else:p[key]=old
+    def test_new_products_follow_local_calendar_and_stay_out_of_receipts(self):
+        def highlights(role='barista'):
+            products=Store(self.db.path,self.file).read(role)['products']
+            return {p['id']:p['newSince'] for p in products if 'newSince' in p}
+        self.assertEqual(highlights(),{})
+        catalog=json.loads(self.file.read_text(encoding='utf-8'))
+        products=catalog['products']
+        products.reverse()
+        products[0]['name']='Renamed'
+        products.append(dict(products[0],id='seasonal',name='Seasonal muffin'))
+        self.file.write_text(json.dumps(catalog))
+        self.assertEqual(highlights('manager'),{})
+        # The first barista refresh is Dec 24 at 11:59 PM in Anchorage.
+        self.clock.return_value=datetime(2026,12,25,8,59,tzinfo=timezone.utc)
+        expected={'seasonal':'2026-12-24'}
+        self.assertEqual(highlights(),expected)
+        self.clock.return_value=datetime(2026,12,25,15,tzinfo=timezone.utc)
+        order=self.db.write('barista','create',dict(requestId=rid(),staff='Test Barista',items=[line(1,'seasonal')]))
+        self.assertNotIn('newSince',order['lines'][0])
+        self.clock.return_value=datetime(2026,12,31,8,59,tzinfo=timezone.utc)
+        self.assertEqual(highlights(),expected)
+        self.clock.return_value=datetime(2026,12,31,9,tzinfo=timezone.utc)
+        self.assertEqual(highlights(),{})
+        self.assertEqual(highlights(),{})
+    def test_new_products_only_after_shop_approval_and_reactivation(self):
+        catalog=json.loads(self.file.read_text(encoding='utf-8'))
+        item=dict(catalog['products'][0],id='seasonal',active=False,shops=['Huffman'])
+        catalog['products'].append(item)
+        def refresh():
+            self.file.write_text(json.dumps(catalog))
+            return {p['id']:p['newSince'] for p in self.db.read('barista')['products'] if 'newSince' in p}
+        self.assertEqual(refresh(),{})
+        item['active']=True
+        self.assertEqual(refresh(),{})
+        with patch('orders.SHOP','Huffman'):
+            self.assertEqual(refresh(),{})
+        item['shops'].append('Lake Otis')
+        self.assertEqual(refresh(),{'seasonal':'2026-12-24'})
+        item['active']=False
+        self.assertEqual(refresh(),{})
+        self.clock.return_value=datetime(2026,12,26,15,tzinfo=timezone.utc)
+        item['active']=True
+        self.assertEqual(refresh(),{'seasonal':'2026-12-26'})
     def test_idempotent_order_and_bounds(self):
         self.assertEqual(self.db.write('barista','create',self.initial),self.o)
         items=[line(1,i['id']) for i in self.db.read('barista')['products'][:101]]

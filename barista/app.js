@@ -10,7 +10,7 @@
   let updated = '', stale = new Set(), editScroll = 0, lastCount = null, notesOpen = false;
   let catalogState, basketState, previousFilters;
   const latest = () => data.orders.find(o => o.shop === data.shop);
-  let shortages = new Map();
+  let shortages = new Map(), arrivals = new Map();
   const prior = () => draft?.order;
   const oldLine = id => prior()?.lines.find(l => l.id === id);
   const before = id => oldLine(id)?.qty || 0;
@@ -67,6 +67,14 @@
             line.delivered >= 0 && line.qty > line.delivered) shortages.set(line.id,line);
       }
     }
+    // Availability is decided by the shop catalog. Calendar dates (including
+    // the first day) keep the preview and server in sync across DST changes.
+    const today = Date.parse(Portal.day());
+    arrivals = new Map([...products.values()].filter(p => {
+      if (shortages.has(p.id) || !/^\d{4}-\d{2}-\d{2}$/.test(p.newSince)) return false;
+      const age = (today - Date.parse(p.newSince)) / 86400000;
+      return age >= 0 && age < 7;
+    }).sort((a,b) => b.newSince.localeCompare(a.newSince)).map(p => [p.id,p]));
     updated = time(new Date().toISOString());
   }
   const button = (op, text, klass = '', id = '') =>
@@ -316,6 +324,47 @@
     el.querySelector('#formError').textContent = '';
     Portal.toast(reverse ? 'Request undone.' : `Added ${remaining} × ${line.name}.`);
   }
+  function newItemRow(p) {
+    const id = esc(p.id), name = esc(p.name), n = qty(p.id);
+    const label = '<div class="ba-again-info">' + productTitle(p) + '</div>';
+    if (stale.has(p.id)) return label + '<small class="ba-unavailable">Check in order</small>';
+    const plus = `<button type="button" data-op="new-plus" data-id="${id}" aria-label="Add ${name} from new items" ${n >= 9999 ? 'disabled' : ''}>${n ? '+' : 'Add'}</button>`;
+    if (!n) return label + plus;
+    return label + `<div class="ba-new-qty" role="group" aria-label="${name} in order">
+      <button type="button" data-op="new-minus" data-id="${id}" aria-label="Decrease ${name} from new items">−</button>
+      <span aria-live="polite" aria-atomic="true">${n}</span>${plus}</div>`;
+  }
+  function newItemsPanel() {
+    if (prior() || !arrivals.size) return '';
+    const rows = [...arrivals.values()].map(p =>
+      `<div class="ba-again-row" data-new="${esc(p.id)}">${newItemRow(p)}</div>`);
+    const extra = rows.length - 2;
+    return `<section class="ba-new-items" aria-labelledby="newItemsHeading">
+      <div class="ba-again-heading"><h2 id="newItemsHeading">${icon('M10 3l2.4 6.6L19 12l-6.6 2.4L10 21l-2.4-6.6L1 12l6.6-2.4L10 3M19 2v6m-3-3h6')}New items</h2></div>
+      ${rows.slice(0,2).join('')}
+      ${extra > 0 ? `<details><summary><span>${extra} more new ${extra===1?'item':'items'}</span></summary>${rows.slice(2).join('')}</details>` : ''}
+    </section>`;
+  }
+  function syncNewItem(id, op) {
+    if (view !== 'edit' || prior() || !arrivals.has(id)) return;
+    const row = Array.from(el.querySelectorAll('[data-new]')).find(r=>r.dataset.new===id);
+    if (!row) return;
+    row.innerHTML = newItemRow(arrivals.get(id));
+    if (op) (row.querySelector('[data-op="'+op+'"]:enabled') ||
+      row.querySelector('button:enabled'))?.focus({preventScroll:true});
+  }
+  function adjustNewItem(id, op) {
+    if (view !== 'edit' || prior() || !arrivals.has(id) || stale.has(id)) return;
+    if (invalidQty()) return invalidQty().focus();
+    const n = qty(id) + (op === 'new-plus' ? 1 : -1);
+    if (n < 0 || n > 9999) return;
+    if (!qty(id) && ids().length >= 100) return Portal.toast('There are already 100 products in this order.');
+    setQuantity(id,n);
+    syncNewItem(id,op);
+    browse();
+    count();
+    el.querySelector('#formError').textContent = '';
+  }
   function form() {
     const staff = data.staff.map(s => `<option ${draft.staff === s ? 'selected' : ''} value="${esc(s)}">${esc(s)}</option>`).join('');
     const identity = data.staff.length === 1;
@@ -343,6 +392,7 @@
       ${late()}${warn(notice)}
       ${stale.size ? '<div data-stale-note>'+warn('Some products changed. Check the marked items in your order.')+'</div>' : ''}
       ${reorderPanel()}
+      ${newItemsPanel()}
       ${form()}
       <div class="ba-toolbar">
         <div class="ba-segments" role="group" aria-label="Product view">
@@ -674,6 +724,7 @@
     const focusedOp = article.contains(focused) ? focused?.dataset?.op : null;
     setQuantity(id,n);
     syncReorder(id);
+    syncNewItem(id);
     article.classList.toggle('is-selected', !!n);
     article.classList.toggle('ba-removed', !!before(id) && !n);
     if (!stale.size) el.querySelector('[data-stale-note]')?.remove?.();
@@ -952,6 +1003,7 @@
     if (!b || busy) return;
     const op = b.dataset.op;
     if (op === 'reorder' || op === 'undo-reorder') return requestAgain(b.dataset.id,op === 'undo-reorder');
+    if (op === 'new-plus' || op === 'new-minus') return adjustNewItem(b.dataset.id,op);
     if (op==='office-note') return invalidQty() ? invalidQty().focus() : officeNote(b.dataset.topic);
     const article = b.closest('[data-product]');
     if (article) {

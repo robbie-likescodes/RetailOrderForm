@@ -77,6 +77,19 @@ test('offline dialog opens blank or runs an isolated practice route in memory', 
   assert.equal(direct.ctx.Portal.driverDrafts,draftMap);
   assert.equal((await direct.ctx.Portal.read()).orders.length,1);
 
+  await t.test('#new-items demonstrates two arrivals without changing the regular catalog',async()=>{
+    const demo=load('#new-items','2026-03-10T05:00:00Z');
+    await new Promise(setImmediate);
+    const {products,orders}=await demo.ctx.Portal.read();
+    assert.equal(orders.length,0);
+    assert.deepEqual(Array.from(products.filter(p=>p.newSince),p=>[p.name,p.newSince]),[
+      ['Egg Nog','2026-03-09'],['Apple Cobbler Muffin','2026-03-09']
+    ]);
+    assert.match(demo.elements.app.innerHTML,/New items[\s\S]*Egg Nog[\s\S]*Apple Cobbler Muffin[\s\S]*id="productSearch"/);
+    assert.doesNotMatch(demo.elements.app.innerHTML,/Request again/);
+    assert.equal((await ctx.Portal.read()).products.some(p=>p.newSince),false);
+  });
+
   await t.test('#request-again opens a new barista draft against only the prior completed delivery',async()=>{
     // UTC is already March 10, but Anchorage is still on March 9 after the DST switch.
     const demo=load('#request-again','2026-03-10T05:00:00Z');

@@ -66,6 +66,7 @@ def bundle(initial_role=None, wordmark=None):
         raise ValueError('Review the offline bundle before sharing.')
     landing = 'open(' + literal(initial_role) + ');' if initial_role else ''
     entry = ('if (window.location?.hash === "#driver") { loadSample(); open("driver"); } '
+             'else if (window.location?.hash === "#new-items") { loadNewItems(); open("barista"); } '
              'else if (window.location?.hash === "#request-again") { loadPreviousDelivery(); open("barista"); } '
              'else if (window.location?.hash === "#manager") { open("manager"); } else { ' + landing + ' }')
     return masthead(head, wordmark) + HOST + script + '\n' + entry + '\n})();\n</script></body></html>\n'
@@ -117,6 +118,12 @@ const request = (role,action='read',payload={}) =>
 const day = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Anchorage',year:'numeric',month:'2-digit',day:'2-digit'});
 const stamp = new Intl.DateTimeFormat('en-US',{timeZone:'America/Anchorage',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
 const today = () => day.format(new Date());
+// Only the explicit demonstration marks existing products as newly available.
+function loadNewItems() {
+  for (const p of catalog.products) {
+    if (p.id === '380' || p.id === '470') p.newSince = today();
+  }
+}
 const sample = {
   requestId:'lake-otis-sample',date:today(),staff:'Test Barista',
   notes:'Please put the ice in the freezer.',
@@ -180,7 +187,7 @@ function open(role) {
   window.scrollTo(0,0);
   window.Portal = {
     officeRequests:role==='barista' ? officeRequests : undefined,
-    startNewOrder:firstOpen && role==='barista' && window.location?.hash==='#request-again',
+    startNewOrder:firstOpen && role==='barista' && ['#request-again','#new-items'].includes(window.location?.hash),
     managerExample:role==='manager'?()=>managerSample(catalog,today()):undefined,
     startManagerExample:firstOpen && window.location?.hash==='#manager',
     el, temporary:true, sampleOrder:loadSample, driverDrafts:role==='driver' ? driverDrafts : undefined,

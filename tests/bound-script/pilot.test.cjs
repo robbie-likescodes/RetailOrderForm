@@ -50,10 +50,14 @@ function fixture() {
     SpreadsheetApp:{getActiveSpreadsheet:()=>book}, isOwner_:()=>flags.owner,
     LockService:{getUserLock:()=>({tryLock(){return flags.locked=flags.lock},releaseLock(){flags.locked=false}})},
     PropertiesService:{getUserProperties:()=>store},
-    Utilities:{getUuid:randomUUID,formatDate:()=> '2026-12-28',
+    Utilities:{getUuid:randomUUID,formatDate:(instant,timeZone,pattern)=>{
+      assert.equal(timeZone,'America/Anchorage');
+      assert.equal(pattern,'yyyy-MM-dd');
+      return new Intl.DateTimeFormat('sv-SE',{timeZone}).format(instant);
+    },
       base64Encode:b=>b.toString('base64'),base64Decode:s=>Buffer.from(s,'base64'),
       newBlob:blob, gzip:b=>blob(gzipSync(b.getBytes())), ungzip:b=>blob(gunzipSync(b.getBytes()))},
-    console:{log:s=>logs.push(s)}
+    console:{log:s=>logs.push(s),warn:s=>logs.push(s)}
   });
   for (const file of ['PilotEvents.gs','Pilot.gs','PilotCheck.gs']) {
     vm.runInContext(readFileSync(path.join(__dirname,'../../bound-script',file),'utf8'),ctx,{filename:file});
@@ -62,6 +66,79 @@ function fixture() {
   const create={staff:'Test Barista',date:'2026-12-28',requestId:randomUUID(),items:[{id:'7',qty:6}]};
   return {call,create,flags,props,logs,tabs,ctx};
 }
+
+function newProducts(call, role='barista'){
+  return Array.from(call(role).data.products).filter(p=>p.newSince).map(p=>[p.id,p.newSince]);
+}
+test('first catalog read establishes a quiet baseline and tracks only newly approved IDs',()=>{
+  const {call,props,tabs,flags,create}=fixture();
+  assert.deepEqual(newProducts(call),[]);
+  const before=[...props];
+  const old=tabs.Products.splice(1,1)[0];
+  old[2]='Revised label';
+  old[7]='300';
+  tabs.Products.push(old, ['990','SKU990','Seasonal muffin','Dairy','bag','','FALSE','10'],
+    ['991','SKU991','Eggnog','Seasonal','carton','','TRUE','11']);
+  tabs.Categories.push(['Seasonal','99','FALSE']);
+  assert.deepEqual(newProducts(call),[]);
+  assert.deepEqual([...props],before);
+  tabs.Products.at(-2)[6]='TRUE';
+  tabs.Categories.at(-1)[2]='TRUE';
+  assert.deepEqual(newProducts(call,'manager'),[]);
+  assert.deepEqual(newProducts(call,'driver'),[]);
+  assert.deepEqual([...props],before);
+  flags.now='2026-12-29T08:59:59Z';
+  assert.deepEqual(newProducts(call),[['990','2026-12-28'],['991','2026-12-28']]);
+  flags.now='2026-12-29T09:00:00Z';
+  const order=call('barista','create',{...create,date:'2026-12-29',items:[{id:'991',qty:1}]});
+  assert.equal(order.data.lines[0].id,'991');
+  assert.doesNotMatch(JSON.stringify(order),/newSince/);
+  tabs.Categories.at(-1)[2]='FALSE';
+  assert.deepEqual(newProducts(call),[['990','2026-12-28']]);
+  tabs.Categories.at(-1)[2]='TRUE';
+  assert.deepEqual(newProducts(call),[['990','2026-12-28'],['991','2026-12-29']]);
+  flags.now='2027-01-04T08:59:59Z';
+  assert.deepEqual(newProducts(call),[['990','2026-12-28'],['991','2026-12-29']]);
+  flags.now='2027-01-04T09:00:00Z';
+  assert.deepEqual(newProducts(call),[['991','2026-12-29']]);
+  flags.now='2027-01-05T09:00:00Z';
+  assert.deepEqual(newProducts(call),[]);
+  assert(call('barista').data.products.find(p=>p.id==='991'));
+});
+test('bound editor seed checks ownership and lock, preserves orders and handles returning products',()=>{
+  const {ctx,flags,props,call,create,tabs}=fixture();
+  assert(call('barista','create',create).ok);
+  const before=[...props];
+  for(const [key,value] of Object.entries({owner:false,match:false,copied:true,lock:false})){
+    flags[key]=value;
+    assert.throws(ctx.primeLakeOtisCatalog);
+    flags[key]=!value;
+  }
+  assert.deepEqual([...props],before);
+  const ice=tabs.Products.find(p=>p[0]==='7');
+  ice[6]='FALSE';
+  assert.match(ctx.primeLakeOtisCatalog(),/430 active, 0 new/);
+  ice[6]='TRUE';
+  assert.match(ctx.primeLakeOtisCatalog(),/431 active, 1 new/);
+  flags.now='2026-12-30T12:00:00Z';
+  assert.match(ctx.primeLakeOtisCatalog(),/431 active, 1 new/);
+  assert.deepEqual(newProducts(call),[['7','2026-12-28']]);
+  assert.equal(flags.locked,false);
+  assert(props.get('lake.catalog.v1').length<8000);
+  props.delete('lake.catalog.v1');
+  assert.deepEqual([...props],before);
+});
+test('reminder storage errors never expose unapproved items or block ordering',()=>{
+  const {call,props,logs,flags,tabs}=fixture();
+  props.set('lake.catalog.v1','corrupt');
+  tabs.Products.find(p=>p[0]==='7')[6]='FALSE';
+  const data=call('barista').data;
+  assert.equal(data.products.length,430);
+  assert(data.products.every(p=>p.id!=='7' && !p.newSince));
+  assert.equal(flags.locked,false);
+  assert.match(logs[0],/reminders unavailable/);
+  assert.equal(props.get('lake.catalog.v1'),'corrupt');
+});
 
 test('owner-only Google rehearsal verifies the full handoff and removes only its temporary state',()=>{
   const {ctx,call,create,props,logs}=fixture();

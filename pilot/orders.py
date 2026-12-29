@@ -2,7 +2,7 @@
 import json
 import secrets
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -41,6 +41,23 @@ def approved(catalog,shop):
         check(product['id'] not in valid,'Duplicate catalog ID. Review the catalog before ordering.',409)
         valid[product['id']]={k:product[k] for k in ('id','name','category','unit','pack','brand','variant')}
     return valid
+
+def mark_new_products(db,shop,products):
+    # One snapshot per shop. A null date means already known, an absent ID is new.
+    row=db.execute('SELECT data FROM catalog_snapshots WHERE shop=?',(shop,)).fetchone()
+    previous=json.loads(row[0]) if row else {}
+    today=now().astimezone(ANCHORAGE).date()
+    first_day=(today-timedelta(days=6)).isoformat()
+    last_day=today.isoformat()
+    active={}
+    for key,product in products.items():
+        since=previous.get(key,last_day if row else None)
+        if since and first_day<=since<=last_day:
+            product['newSince']=since
+        active[key]=product.get('newSince')
+    if not row or active!=previous:
+        db.execute('INSERT INTO catalog_snapshots VALUES (?,?) ON CONFLICT(shop) DO UPDATE SET data=excluded.data',
+                   (shop,json.dumps(active)))
 
 def recalculate(line):
     # Units added after departure never contribute to the warehouse stock shortage.
@@ -174,14 +191,20 @@ class Store:
             db.executescript('''
             CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS receipts(request TEXT PRIMARY KEY, signature TEXT, order_id TEXT);
+            CREATE TABLE IF NOT EXISTS catalog_snapshots(shop TEXT PRIMARY KEY, data TEXT NOT NULL);
             ''')
     def read(self,role):
         check(role in ACTIONS,'Invalid role.',403)
-        c=json.loads(self.catalog_path.read_text(encoding='utf-8'))
         with sqlite3.connect(self.path) as db:
+            if role=='barista':
+                db.execute('BEGIN IMMEDIATE')
+            c=json.loads(self.catalog_path.read_text(encoding='utf-8'))
+            products=approved(c,SHOP) if role!='driver' else {}
+            if role=='barista':
+                mark_new_products(db,SHOP,products)
             orders=[json.loads(row[0]) for row in db.execute('SELECT data FROM orders ORDER BY rowid DESC')]
         return dict(shop=SHOP,shops=c['shops'],staff=c['staff'] if role=='barista' else [],
-                    products=list(approved(c,SHOP).values()) if role!='driver' else [],
+                    products=list(products.values()),
                     orders=[o for o in orders if o['shop']==SHOP])
     def write(self,role,action,p):
         check(isinstance(action,str) and action in ACTIONS.get(role,set()),'This role cannot do that.',403)

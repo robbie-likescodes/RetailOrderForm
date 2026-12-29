@@ -561,3 +561,86 @@ test('a missing product must still be approved in its original variant and unit'
     assert(!f.ui.state().draft.qty[lemon.id]);
   }
 });
+
+const newItemIds = html=>Array.from(html.matchAll(/data-new="([^"]+)"/g),m=>m[1]);
+test('New items covers seven Anchorage calendar days and disappears when empty',async()=>{
+  let now='2026-12-29T08:59:59Z'; // Still Dec 28 in Anchorage.
+  const f=await fixture({clock:()=>now});
+  await f.ui.open('new');
+  assert.doesNotMatch(f.container.innerHTML,/ba-new-items|New items/);
+  f.setData({products:[
+    {...catalog[0],newSince:'2026-12-22'}, {...catalog[1],newSince:'2026-12-21'},
+    {...catalog[2],newSince:'2026-12-30'}, catalog[3]
+  ]});
+  await f.ui.refresh();
+  assert.deepEqual(newItemIds(f.container.innerHTML),['7']);
+  assert.match(f.container.innerHTML,/New items[\s\S]*id="productSearch"/);
+  now='2026-12-29T09:00:00Z';
+  await f.ui.refresh();
+  assert.doesNotMatch(f.container.innerHTML,/ba-new-items|New items/);
+  assert.ok(f.listed().includes('7'),'expiry leaves the item in the catalog');
+});
+test('newest products appear first, with overflow collapsed and shortages shown only once',async()=>{
+  const products=[{...lemon,newSince:'2026-12-28'},{...catalog[0],newSince:'2026-12-23'},
+    {...catalog[1],newSince:'2026-12-28'},{...catalog[2],newSince:'2026-12-26'}];
+  const f=await fixture({products,orders:[lastDelivery()]});
+  await f.ui.open('new');
+  const html=f.container.innerHTML;
+  assert.deepEqual(reorderButtons(html),[lemon.id]);
+  assert.deepEqual(newItemIds(html),['406','295','7']);
+  assert.match(html,/data-new="295"[\s\S]*<details\b[^>]*>[\s\S]*data-new="7"/);
+  f.setData({products:[products[0]]});
+  await f.ui.refresh();
+  assert.doesNotMatch(f.container.innerHTML,/ba-new-items/);
+  assert.deepEqual(reorderButtons(f.container.innerHTML),[lemon.id]);
+  f.setData({products,orders:[makeOrder()]});
+  await f.ui.open('home');
+  await f.ui.open('correct');
+  assert.match(f.container.innerHTML,/Order corrections/);
+  assert.doesNotMatch(f.container.innerHTML,/ba-new-items/);
+});
+test('new item controls and catalog edits share one draft quantity and one submitted line',async()=>{
+  const item={id:'7'}, f=await fixture({products:[{...catalog[0],newSince:'2026-12-28'},catalog[1]]});
+  await f.ui.open('new');
+  const reminder=node();
+  reminder.dataset.new=item.id;
+  reminder.querySelector=()=>null;
+  f.container.querySelectorAll=selector=>selector==='[data-new]'?[reminder]:[];
+  assert.equal(f.ui.validation(),'Select at least one product.');
+  await f.click('new-plus',item);
+  assert.equal(f.ui.state().draft.qty['7'],1);
+  assert.equal(f.parts.get('#basketBadge').textContent,'1');
+  assert.match(f.parts.get('#list').innerHTML,/data-product="7"[\s\S]*value="1"/);
+  await f.click('new-minus',item);
+  assert.equal(f.parts.get('#basketBadge').textContent,'0');
+  f.ui.change(f.article('7'),4,true);
+  assert.match(reminder.innerHTML,/>4</);
+  await f.click('new-plus',item);
+  assert.equal(f.ui.state().draft.qty['7'],5);
+  await f.ui.open('home');
+  await f.ui.open('new');
+  assert.deepEqual(f.listed(),['7']);
+  await f.click('new-minus',item);
+  await f.click('review');
+  assert.doesNotMatch(f.container.innerHTML,/ba-new-items/);
+  await f.click('submit');
+  assert.deepEqual(f.calls[0].p.items,[{id:'7',qty:4}]);
+});
+test('new item controls respect quantity limits and refreshed approvals',async()=>{
+  const item={id:'7'}, f=await fixture({products:[{...catalog[0],newSince:'2026-12-28'},catalog[1]]});
+  await f.ui.open('new');
+  f.ui.change(f.article('7'),9999,true);
+  await f.click('new-plus',item);
+  assert.equal(f.ui.state().draft.qty['7'],9999);
+  f.setData({products:[{...catalog[0],unit:'case',newSince:'2026-12-28'},catalog[1]]});
+  await f.ui.refresh();
+  await f.click('new-minus',item);
+  assert.equal(f.ui.state().draft.qty['7'],9999,'a changed unit must be resolved in the order');
+  assert.match(f.ui.validation(),/Resolve changed products/);
+  f.ui.change(f.article('7'),0,true);
+  f.setData({products:[catalog[1]]});
+  await f.ui.refresh();
+  assert.doesNotMatch(f.container.innerHTML,/ba-new-items/);
+  await f.click('new-plus',item);
+  assert(!f.ui.state().draft.qty['7']);
+});

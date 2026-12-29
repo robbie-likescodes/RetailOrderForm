@@ -11,6 +11,16 @@ Run `python3 tools/build_offline_preview.py` from the repository root and open t
 3. Go to **Barista**, open corrections and set ice to four. Review and save. In **Driver**, acknowledge the changed total. Pick the remaining products, record departure and confirm the actual delivered quantities.
 4. In **Manager**, check that the original six and latest four are both traceable. Four delivered now fills the corrected request. Inspect the line totals and the event history separately.
 
+## New items on a barista order
+
+In **Catalog Extras**, enter an item in an unused row with a category and unit, then check **Active**. Rows 92–150 are prepared for additions. For seasonal products, keep the original row and turn **Active** off between seasons. Keep the same product ID for a rename or price change. A new product needs its own ID. The product and its category must both be active.
+
+Run `primeLakeOtisCatalog` once in the bound editor to record the starting list. It uses a separate owner property and leaves orders alone. A first barista catalog read also initializes an empty tracker. Each subsequent barista read compares the active IDs and marks new arrivals, including seasonal items observed inactive on a previous read. Seven Anchorage calendar dates count from first detection. Additional reads leave the date unchanged. The local SQLite pilot tracks the same change per shop. The separate shared test uses its seven fixed products.
+
+Open **New order** or refresh the draft. The purple box appears only for current arrivals. **Add** puts one unit into the draft. Adjusting it there or in the product list changes the same quantity. Products also missing from the previous delivery stay in the yellow **Request again** panel. Corrections omit both panels.
+
+For an isolated example, open the offline preview with `#new-items` at the end of the URL. It simulates Egg Nog and Apple Cobbler Muffin without changing their availability in the workbook. The ordinary private preview uses a fixed snapshot.
+
 ## Repeat the Google check
 
 In the original bound editor, select **LakeOtisPilot.gs** and run **runLakeOtisRehearsal**. In Google the file combines `PilotCheck.gs`, `PilotEvents.gs` and `Pilot.gs` from the bound-script directory, in that order. They depend on the existing owner checks and private workbook configuration. Install only one copy of each function. Leave the existing handlers and manifest unchanged.

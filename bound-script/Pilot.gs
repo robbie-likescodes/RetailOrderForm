@@ -173,20 +173,75 @@ function pilotProcess_(storage, getCatalog, role, action, p, identity, clock = (
   return updated;
 }
 
+function pilotWithOwnerLock_(run) {
+  const book = pilotBook_();
+  const lock = LockService.getUserLock();
+  pilotRequire_(lock.tryLock(6000), 'Busy. Retry the same request.', 503);
+  try {
+    return run(book, PropertiesService.getUserProperties());
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// A separate owner property maps approved IDs to their first available date
+// or '' for established products. Forget inactive IDs so they can return in
+// season. The first complete catalog becomes the baseline without any alerts.
+function pilotNewItems_(props, products) {
+  const key = 'lake.catalog.v1';
+  const saved = props.getProperty(key);
+  const raw = saved ? Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(saved),
+    'application/gzip')).getDataAsString('UTF-8') : '';
+  const previous = raw ? JSON.parse(raw) : {};
+  const today = Utilities.formatDate(new Date(), 'America/Anchorage', 'yyyy-MM-dd');
+  const current = {};
+  for (const {id} of products) {
+    const since = raw && !(id in previous) ? today : previous[id];
+    // Compare local date labels at UTC midnight to avoid DST offsets.
+    const age = (Date.parse(today) - Date.parse(since)) / 86400000;
+    current[id] = age >= 0 && age < 7 ? since : '';
+  }
+  const next = JSON.stringify(current);
+  if (next !== raw) {
+    const encoded = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(next)).getBytes());
+    pilotRequire_(encoded.length <= 8000, 'New item tracking is full.', 507);
+    props.setProperty(key, encoded);
+  }
+  for (const product of products) {
+    if (current[product.id]) product.newSince = current[product.id];
+  }
+}
+
+// Run once from the bound editor before rollout. Repeating this refreshes
+// the existing baseline without restarting or clearing active reminders.
+function primeLakeOtisCatalog() {
+  return pilotWithOwnerLock_((book, props) => {
+    const {products} = pilotCatalog_(book);
+    pilotNewItems_(props, products);
+    const result = 'Lake Otis catalog: ' + products.length + ' active, ' +
+      products.filter(p => p.newSince).length + ' new.';
+    console.log(result);
+    return result;
+  });
+}
+
 // Only the owner can switch among the three simulated roles. Never authorize
 // a member of staff from a client-supplied role or staff picker.
 function retailPilot(role, action, payload) {
   try {
-    const book = pilotBook_();
-    const lock = LockService.getUserLock();
-    pilotRequire_(lock.tryLock(6000), 'Busy. Retry the same request.', 503);
-    try {
-      const storage = pilotStorage_(PropertiesService.getUserProperties(), 'lake.rehearsal.v1.');
+    return pilotWithOwnerLock_((book, props) => {
+      const storage = pilotStorage_(props, 'lake.rehearsal.v1.');
       const data = pilotProcess_(storage, () => pilotCatalog_(book), role, action, payload);
+      if (role === 'barista' && action === 'read') {
+        try {
+          pilotNewItems_(props, data.products);
+        } catch (e) {
+          // A missing reminder must never block the validated ordering catalog.
+          console.warn('New item reminders unavailable. Check catalog tracking.');
+        }
+      }
       return {ok:true, data};
-    } finally {
-      lock.releaseLock();
-    }
+    });
   } catch (e) {
     if ([400,403,404,409,503,507].includes(e.status)) return {ok:false, error:e.message, status:e.status};
     return {ok:false, error:'Google could not confirm this test operation. Refresh or retry.', status:500};
