@@ -57,11 +57,13 @@ def bundle(initial_role=None, wordmark=None):
         body = body.replace('navigator.onLine', 'true')
         apps.append(role + ':function(Portal,localStorage,listen,setInterval){\n' + body + '\n}')
     script = ('const catalog=' + literal(data) + ';\n' + logic + '\n' +
-              'const styles=' + literal(styles) + ';\nconst apps={\n' + ',\n'.join(apps) + '\n};\n' + BRIDGE)
+              'const styles=' + literal(styles) + ';\nconst apps={\n' + ',\n'.join(apps) + '\n};\n' +
+              source('tools/manager_sample.js') + '\n' + BRIDGE)
     if re.search(r'</script|https?://|\bfetch\(|google\.script|SpreadsheetApp|PropertiesService', script, re.I):
         raise ValueError('Review the offline bundle before sharing.')
     landing = 'open(' + literal(initial_role) + ');' if initial_role else ''
-    entry = 'if (window.location?.hash === "#driver") { loadSample(); open("driver"); } else { ' + landing + ' }'
+    entry = ('if (window.location?.hash === "#driver") { loadSample(); open("driver"); } '
+             'else if (window.location?.hash === "#manager") { open("manager"); } else { ' + landing + ' }')
     return masthead(head, wordmark) + HOST + script + '\n' + entry + '\n})();\n</script></body></html>\n'
 
 
@@ -120,6 +122,7 @@ const loadSample = () => request('barista','create',sample);
 const nav = document.querySelector('nav');
 const notice = document.getElementById('notice');
 let stop, timer;
+let firstOpen=true;
 function open(role) {
   if (!Object.prototype.hasOwnProperty.call(apps,role)) return;
   if (stop) stop.abort();
@@ -142,6 +145,8 @@ function open(role) {
   document.getElementById('app').replaceWith(el);
   window.scrollTo(0,0);
   window.Portal = {
+    managerExample:role==='manager'?()=>managerSample(catalog,today()):undefined,
+    startManagerExample:firstOpen && window.location?.hash==='#manager',
     el, temporary:true, sampleOrder:loadSample, driverDrafts:role==='driver' ? driverDrafts : undefined,
     id:makeId, day:today, time:iso=>iso?stamp.format(new Date(iso)):'—',
     esc:value=>String(value ?? '').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])),
@@ -151,6 +156,7 @@ function open(role) {
       timer=setTimeout(()=>notice.hidden=true,3500);
     }
   };
+  firstOpen=false;
   const listen=(target,type,fn)=>{
     if(type!=='online' && type!=='offline') target.addEventListener(type,fn,{signal:stop.signal});
   };
