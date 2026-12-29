@@ -111,7 +111,7 @@ function pilotSignature_(value) {
   return JSON.stringify(value);
 }
 
-function pilotProcess_(storage, getCatalog, role, action, p) {
+function pilotProcess_(storage, getCatalog, role, action, p, identity) {
   const roles = {barista: ['create','correct'], driver: ['ack','pick','depart','deliver','finish'], manager: []};
   pilotRequire_(typeof role === 'string' && Object.prototype.hasOwnProperty.call(roles,role) &&
     (action === 'read' || roles[role].includes(action)), 'Invalid test role or action.', 403);
@@ -121,12 +121,12 @@ function pilotProcess_(storage, getCatalog, role, action, p) {
   const orders = state.orders;
   if (action === 'read') {
     const catalog = role === 'driver' ? {products: []} : getCatalog();
-    return {shop:'Lake Otis', shops:['Boniface','Camelot','Huffman','Lake Otis','Muldoon'],
+    return {shop:'Lake Otis', shops:identity ? ['Lake Otis'] : ['Boniface','Camelot','Huffman','Lake Otis','Muldoon'],
       staff: role === 'barista' ? catalog.staff : [], products: catalog.products, orders};
   }
   pilotRequire_(typeof p.requestId === 'string' && /^[a-zA-Z0-9_-]{8,100}$/.test(p.requestId) &&
     JSON.stringify(p).length <= 25000, 'Invalid request identifier or size.', 400);
-  const signature = pilotSignature_([role,action,p]);
+  const signature = pilotSignature_(identity ? [identity.email,identity.name,role,action,p] : [role,action,p]);
   const receipt = state.receipts.find(r => r.request === p.requestId);
   if (receipt) {
     pilotRequire_(receipt.signature === signature, 'This request was already used. Refresh and review.');
@@ -141,7 +141,8 @@ function pilotProcess_(storage, getCatalog, role, action, p) {
   const id = creating ? 'LO-TEST-' + Utilities.getUuid().slice(0,13).toUpperCase() : p.orderId;
   pilotRequire_(!creating || !orders.some(o => o.id === id), 'Test ID conflict. Retry.');
   const catalog = role === 'barista' ? getCatalog() : null;
-  const updated = pilotApply_(orders[index], action, p, catalog, new Date().toISOString(), id, 'Owner rehearsal');
+  const updated = pilotApply_(orders[index], action, p, catalog, new Date().toISOString(), id, identity ? identity.name : 'Owner rehearsal');
+  if (identity) updated.events[updated.events.length - 1].actor = identity.name;
   if (creating) orders.unshift(updated);
   else orders[index] = updated;
   state.receipts.push({request: p.requestId, signature, id});

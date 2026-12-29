@@ -2,7 +2,7 @@
 
 Phase 2 limits the original **Retail Order Form Database** app to the verified owner. Follow the [owner checklist](docs/original-workbook.md) to review Drive sharing, archive the old web apps and run the read-only Google check. Rehearse the new ordering workflow with fictional data in the [local pilot](pilot/README.md).
 
-Start with the [December 28 owner rehearsal and offline demo](docs/lake-otis-rehearsal.md). The six-item handoff passed in Google using isolated test storage. The staff interface remains offline.
+Start with the [December 28 owner rehearsal and offline demo](docs/lake-otis-rehearsal.md). The six-item handoff passed in Google using isolated test storage. The original staff interface remains offline. For the next step, use the [isolated shared Lake Otis rehearsal](docs/shared-lake-otis.md) with explicit Google-account grants and fictional orders only.
 
 See the [project log and handoff](docs/original-workbook.md#project-log-and-handoff) when resuming work on the original workbook.
 
@@ -16,6 +16,7 @@ See the [project log and handoff](docs/original-workbook.md#project-log-and-hand
 | `shared/` | Role-page client, Anchorage time and common styling |
 | `pilot/` | Loopback Python server, SQLite and the test catalog |
 | `bound-script/` | Source modules for the original spreadsheet, with local identifiers removed, plus the manual planning tab installer |
+| `shared-pilot/` | Standalone seven-product Lake Otis web app; Google identity and explicitly granted roles |
 | `apps-script/` | One Google test project with an explicit list of permitted actions for each role |
 | `integrations/office-email/` | Archived email functions, excluded from the Google test project |
 | `tests/` | Local order, browser and simulated Google service tests |
@@ -40,14 +41,14 @@ The optional [test setup](docs/google-test.md) uses `apps-script/` with a workbo
 | `Sheets.gs` | Sheet reads, column validation and error logging |
 | `QuickBooks.gs` | Owner-only IIF text generation with no connection to accounting |
 
-The test Orders layout remains 311 columns. The test project stores the requested day on the first item in `items_json` when supplied. Status columns track picking only. The original bound project now tests corrections, picking, departure and final delivery with an owner-only Google session. Separate staff identities and a shared private test store are still required before a store trial.
+The test Orders layout remains 311 columns. The test project stores the requested day on the first item in `items_json` when supplied. Status columns track picking only. The original bound project now tests corrections, picking, departure and final delivery with an owner-only Google session. The new standalone shared pilot provides an isolated test store and explicit Google-account grants. Its hosted sign-in and multi-device acceptance test must pass before a store trial.
 
 ## Verification
 
 Run from this folder. Node 20+ and Python 3.10+ cover the two unit suites. Browser tests additionally use Python Playwright and Chromium.
 
 ```sh
-node --test tests/apps-script/*.test.cjs tests/bound-script/*.test.cjs tests/legacy/*.test.cjs
+node --test tests/apps-script/*.test.cjs tests/bound-script/*.test.cjs tests/legacy/*.test.cjs tests/shared-pilot/*.test.cjs
 python3 -m unittest discover -s tests/pilot -v
 python3 tests/pilot/browser.py
 python3 tests/pilot/mixed_order.py

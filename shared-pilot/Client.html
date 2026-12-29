@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lake Otis | Test only</title>
+<style id="branding">/* BRAND_STYLE */</style>
+<style>
+body{height:100vh;display:flex;flex-direction:column}
+.brand-inner{padding:10px 14px}.brand-role{font-size:13px}
+main{width:min(100%,540px);margin:auto;padding:22px 16px;overflow:auto}
+main button{width:100%;text-align:left;display:block;padding:14px;margin:8px 0}
+main small{display:block;font-weight:400;color:var(--muted)}
+nav{display:flex;gap:6px;padding:6px 10px;background:white;border-bottom:1px solid var(--line)}
+nav button{flex:1;padding:6px 2px;border-color:transparent}
+nav button[aria-current]{background:var(--mint);color:var(--green);opacity:1}
+iframe{width:100%;flex:1;min-height:0;border:0}
+#account{font-size:13px;color:var(--muted);padding:5px 14px;background:white}
+</style>
+</head>
+<body>
+<header class="brand-head"><div class="brand-inner"><span class="brand-name">Caffé D’Arte</span><span class="brand-role">Lake Otis</span><span class="brand-test">TEST ONLY</span></div></header>
+<div id="account" hidden></div>
+<main><h1>Lake Otis test orders</h1><p id="status" role="status">Verifying your Google sign-in…</p>
+  <div id="choices" hidden>
+    <button data-role="barista">Barista<small>Create or correct a practice order</small></button>
+    <button data-role="driver">Driver<small>Pick and deliver the same order</small></button>
+    <button data-role="manager">Manager<small>Review requested, picked and delivered quantities</small></button>
+  </div>
+  <button id="retry" hidden>Check sign-in again</button>
+</main>
+<nav aria-label="Switch roles" hidden>
+  <button data-role="barista">Barista</button><button data-role="driver">Driver</button><button data-role="manager">Manager</button>
+</nav>
+<div role="alert" class="warning" id="storage" hidden>Browser storage is unavailable. Open the app in a browser that allows test drafts before ordering.</div>
+<script>
+(() => {
+  'use strict';
+  const assets = /* ROLE_ASSETS */ null;
+  const nav = document.querySelector('nav');
+  const buttons = Array.from(document.querySelectorAll('button[data-role]'));
+  const status = document.getElementById('status');
+  const retry = document.getElementById('retry');
+  let session, frame, saving = false, persistent = false;
+  const rpc = (method,args) => new Promise((resolve,reject) => {
+    const timeout = setTimeout(()=>reject(Error('Google did not confirm this request. Refresh or retry.')),45000);
+    const done = callback => value => {clearTimeout(timeout);callback(value)};
+    try {
+      const run = google.script.run.withSuccessHandler(done(resolve))
+        .withFailureHandler(done(()=>reject(Error('Google could not confirm this request. Refresh or retry.'))));
+      if (method==='session') run.sharedSession();
+      else run.sharedPilot(...args);
+    } catch(err) {done(reject)(err);}
+  }).then(result=>{
+    if(result?.ok!==true)throw Object.assign(Error(result?.error||'No confirmation from Google.'),{status:result?.status});
+    return result.data;
+  });
+  function makeDraftStore(key) {
+    const prefix='lake.shared.v1.'+key+'.';
+    try {
+      localStorage.setItem(prefix+'probe','1');
+      localStorage.removeItem(prefix+'probe');
+      persistent=true;
+      return {getItem:k=>localStorage.getItem(prefix+k),
+        setItem:(k,v)=>localStorage.setItem(prefix+k,v),removeItem:k=>localStorage.removeItem(prefix+k)};
+    } catch {
+      persistent=false;
+      document.getElementById('storage').hidden=false;
+      return {getItem:()=>null,setItem:()=>{throw Error('Browser storage unavailable')},removeItem:()=>{}};
+    }
+  }
+  function closeSession(error) {
+    frame?.remove(); frame=null; session=null;
+    window.pilotDrafts=null;
+    nav.hidden=true;
+    document.querySelector('main').hidden=false;
+    document.getElementById('choices').hidden=true;
+    document.getElementById('account').hidden=true;
+    status.textContent=error.message;
+    retry.hidden=false;
+  }
+  window.pilotCall = async (caller,action,payload) => {
+    if (!session || !frame || caller!==frame.contentWindow || (action&&saving))
+      throw Error('Wait for the current request or reopen your role.');
+    const role=frame.dataset.role;
+    if (!session.roles.includes(role))throw Error('Role unavailable.');
+    if (action) {
+      if(role==='barista'&&!persistent)throw Object.assign(Error('Browser storage unavailable.'),{status:400});
+      saving=true; buttons.forEach(b=>b.disabled=true);
+    }
+    try {
+      return await rpc('pilot',[role,action||'read',JSON.parse(JSON.stringify(payload||{}))]);
+    } catch(err) {
+      if(err.status===403) closeSession(err);
+      throw err;
+    } finally {
+      if(action){saving=false;buttons.forEach(b=>b.disabled=b.dataset.role===role);}
+    }
+  };
+  function connect() {
+    const day = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Anchorage',year:'numeric',month:'2-digit',day:'2-digit'});
+    const stamp = new Intl.DateTimeFormat('en-US',{timeZone:'America/Anchorage',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
+    let timer;
+    window.Portal={
+      el:document.getElementById('app'),
+      esc:v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
+      id:()=>crypto.randomUUID(),
+      day:()=>day.format(new Date()),time:iso=>iso?stamp.format(new Date(iso)):'—',
+      read:()=>parent.pilotCall(window),send:(a,p)=>parent.pilotCall(window,a,p),
+      toast:text=>{const n=document.getElementById('notice');n.textContent=text;n.hidden=false;
+        clearTimeout(timer);timer=setTimeout(()=>n.hidden=true,4400);}
+    };
+  }
+  function open(role) {
+    if(!session||saving||!session.roles.includes(role)||!Object.prototype.hasOwnProperty.call(assets,role))return;
+    if(role==='barista'&&!persistent){status.textContent='Enable browser storage to safely retry barista orders.';return;}
+    document.querySelector('main').hidden=true;
+    nav.hidden=session.roles.length===1;
+    for(const b of buttons){
+      b.hidden=!session.roles.includes(b.dataset.role);
+      b.disabled=b.dataset.role===role;
+      if(b.disabled)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+    }
+    frame?.remove();
+    frame=document.createElement('iframe');
+    frame.title='Lake Otis '+role;frame.dataset.role=role;
+    const [css,code]=assets[role];
+    frame.srcdoc='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+
+      document.getElementById('branding').textContent+'\n'+css+'</style></head><body><main id="app" aria-live="polite">Loading orders…</main>'+
+      '<div id="notice" role="status" hidden></div><script>('+connect.toString()+')();\n(function(localStorage){\n'+code+
+      '\n})(parent.pilotDrafts);<\/script></body></html>';
+    document.body.append(frame);
+  }
+  async function bootstrap(){
+    retry.hidden=true;
+    status.textContent='Verifying your Google sign-in…';
+    try {
+      const result=await rpc('session',[]);
+      if(!result || !Array.isArray(result.roles)||!result.roles.length||!result.roles.every(r=>Object.prototype.hasOwnProperty.call(assets,r))
+        || !/^[A-Za-z0-9_-]{43}$/.test(result.key))throw Error('Unexpected test access response.');
+      session=result;
+      window.pilotDrafts=makeDraftStore(result.key);
+      const account=document.getElementById('account');account.textContent='Signed in as '+result.name+' · Fictional orders only';account.hidden=false;
+      buttons.forEach(b=>{b.hidden=!result.roles.includes(b.dataset.role);b.disabled=false});
+      status.textContent='Choose your approved test role.';
+      document.getElementById('choices').hidden=false;
+      if(result.roles.length===1)open(result.roles[0]);
+    } catch(err){closeSession(err);}
+  }
+  buttons.forEach(b=>b.addEventListener('click',()=>open(b.dataset.role)));
+  retry.addEventListener('click',bootstrap);
+  bootstrap();
+})();
+</script>
+</body>
+</html>
